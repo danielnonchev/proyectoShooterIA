@@ -2,7 +2,7 @@
 // estándar parcheado (reflejo del cielo por el entorno PMREM, fresnel, ondas que fluyen cuesta abajo, espuma en
 // orillas y vados, color por profundidad leyendo el heightmap, y anillos de gotas cuando llueve).
 import * as THREE from 'three';
-import { HF_HALF, HF_N } from './layout.js';
+import { HF_HALF, HF_N, BRIDGE } from './layout.js';
 import { genWaterNormal } from './texgen.js';
 import { makeTexture } from './materials.js';
 
@@ -43,15 +43,33 @@ function buildGeometry(cp) {
   return g;
 }
 
+const MAX_OBS = 8;
+
+/** Pilares del puente que pisan el agua (misma regla que structures.buildBridge: i % 3 === 1, a ±(w/2 − 0,6)). */
+function bridgeObstacles(hf) {
+  const out = [];
+  const segN = Math.max(6, Math.round((BRIDGE.z1 - BRIDGE.z0) / 3)), segL = (BRIDGE.z1 - BRIDGE.z0) / segN;
+  for (let i = 1; i < segN; i += 3) {
+    const zc = BRIDGE.z0 + segL * (i + 0.5);
+    for (const sx of [-1, 1]) {
+      const x = BRIDGE.x + sx * (BRIDGE.w / 2 - 0.6);
+      if (hf.waterDepthAt(x, zc) > 0.08 && out.length < MAX_OBS) out.push([x, zc, 0.55]);
+    }
+  }
+  return out;
+}
+
 export class CreekWater {
   constructor(hf, heightTex) {
     const nrm = makeTexture(genWaterNormal(256), 256, 256, { srgb: false, aniso: 4 });
     this.uniforms = {
       uTime: { value: 0 }, uRain: { value: 0 }, uNight: { value: 0 },
       uHeightTex: { value: heightTex }, uWaterNrm: { value: nrm },
+      uObs: { value: Array.from({ length: MAX_OBS }, () => new THREE.Vector4(0, 0, 0, 0)) },
     };
+    this.setObstacles(bridgeObstacles(hf));
     const U = this.uniforms;
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.07, metalness: 0, envMapIntensity: 0.75, transparent: true, depthWrite: true });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.07, metalness: 0, envMapIntensity: 1.0, transparent: true, depthWrite: true });
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader
@@ -63,7 +81,7 @@ export class CreekWater {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', /* glsl */`#include <common>
         uniform float uTime; uniform float uRain; uniform float uNight;
-        uniform sampler2D uHeightTex; uniform sampler2D uWaterNrm;
+        uniform sampler2D uHeightTex; uniform sampler2D uWaterNrm; uniform vec4 uObs[${MAX_OBS}];
         varying vec3 vWPos; varying vec2 vFlow; varying vec2 vInfo;
         float wDepth; float wFoam; vec2 wSlope;
         float wh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -102,19 +120,33 @@ export class CreekWater {
           float spd = length(vFlow);
           wSlope = (nw.xy - 0.5) * (0.2 + 0.3 * spd + 0.3 * vInfo.y) + (nC.xy - 0.5) * 0.22;
           wSlope += rainRings(vWPos.xz, uTime) * 0.55 * uRain;
-          // espuma: orillas someras, vados y rápidos
-          float shore = smoothstep(0.16, 0.0, dpos);
-          float rapid = clamp((vInfo.y - 0.35) * 0.5, 0.0, 0.45);
-          wFoam = clamp((shore * 0.8 + rapid) * smoothstep(0.5, 0.85, mix(nA.a, nB.a, blend) + shore * 0.2), 0.0, 1.0);
-          wFoam *= 1.0 - uNight * 0.6;
-          // color por profundidad (aguas turbias de arroyo)
-          float k = 1.0 - exp(-dpos * 2.3);
-          vec3 shallow = vec3(0.16, 0.15, 0.1), deep = vec3(0.025, 0.045, 0.035);
-          vec3 wc = mix(shallow, deep, k);
-          wc = mix(wc, vec3(0.62, 0.64, 0.6), wFoam * 0.8);
+          // espuma: orilla (franja rota que fluye con la corriente), vados/rápidos y estelas de pilares y piedras
+          float foamTex = mix(nA.a, nB.a, blend);
+          float shore = smoothstep(0.34, 0.0, dpos);
+          float rapid = clamp((vInfo.y - 0.35) * 0.5, 0.0, 0.5);
+          float obs = 0.0;
+          vec2 fdir = normalize(vFlow + vec2(0.0001, 0.0));
+          for (int i = 0; i < ${MAX_OBS}; i++) {
+            vec4 o = uObs[i];
+            if (o.z <= 0.0) break;
+            vec2 d = vWPos.xz - o.xy;
+            float r = length(d);
+            float along = dot(d, fdir), across = dot(d, vec2(-fdir.y, fdir.x));
+            float ring = smoothstep(o.z + 0.65, o.z + 0.05, r);
+            float wake = smoothstep(-0.2, 0.6, along) * smoothstep(5.5, 0.6, along) * smoothstep(o.z * 1.1 + 0.55 + along * 0.08, 0.0, abs(across));
+            obs = max(obs, max(ring, wake * 0.8));
+          }
+          float breakup = smoothstep(0.32, 0.72, foamTex);
+          wFoam = clamp(shore * (0.45 + 0.55 * breakup) + rapid * 0.7 * smoothstep(0.58, 0.85, foamTex) + obs * (0.35 + 0.65 * breakup), 0.0, 1.0);
+          wFoam *= 1.0 - uNight * 0.55;
+          // color por profundidad: en lo somero se ve el lecho turbio; lo hondo absorbe y queda verdoso oscuro
+          float k = 1.0 - exp(-dpos * 2.1);
+          vec3 bed = vec3(0.115, 0.1, 0.065), deep = mix(vec3(0.012, 0.05, 0.05), vec3(0.008, 0.02, 0.035), uNight);
+          vec3 wc = mix(bed, deep, smoothstep(0.0, 1.0, k));
+          wc = mix(wc, vec3(0.74, 0.76, 0.72), wFoam * 0.85);
           diffuseColor.rgb = wc;
-          diffuseColor.a = mix(0.18, 0.88, k) * vInfo.x;
-          diffuseColor.a = max(diffuseColor.a, wFoam * 0.85 * vInfo.x);
+          diffuseColor.a = mix(0.12, 0.93, pow(k, 0.8)) * vInfo.x;
+          diffuseColor.a = max(diffuseColor.a, wFoam * 0.9 * vInfo.x);
           diffuseColor.a *= smoothstep(-0.05, 0.03, wDepth);
         }`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness + wFoam * 0.6 + uRain * 0.05;')
@@ -125,8 +157,14 @@ export class CreekWater {
         }`)
         .replace('#include <opaque_fragment>', /* glsl */`
         {
-          float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
-          float a = clamp(diffuseColor.a + fres * 0.75 * smoothstep(-0.05, 0.05, wDepth), 0.0, 1.0);
+          float cosT = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          float fres = pow(1.0 - cosT, 5.0);
+          // refuerzo del reflejo del cielo (entorno PMREM) con Fresnel de agua; se apaga con la espuma
+          vec3 sky = getIBLRadiance(normalize(vViewPosition), normal, 0.045 + uRain * 0.12);
+          float bankDark = mix(0.3, 1.0, smoothstep(0.04, 0.8, wDepth)); // cerca de la orilla refleja la vegetación oscura
+          float lane = 0.8 + 0.4 * (wSlope.x * 3.0 + 0.5 * wSlope.y); // hilos de corriente: el reflejo se rompe
+          outgoingLight += sky * (0.02 + 0.98 * fres) * 0.62 * lane * bankDark * (1.0 - wFoam) * smoothstep(-0.05, 0.05, wDepth);
+          float a = clamp(diffuseColor.a + fres * 0.8 * smoothstep(-0.05, 0.05, wDepth), 0.0, 1.0);
           gl_FragColor = vec4(outgoingLight, a);
         }`);
     };
@@ -137,6 +175,15 @@ export class CreekWater {
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = false;
     this.mesh.renderOrder = 2;
+  }
+
+  /** Círculos de espuma [x, z, radio] (pilares, piedras en el agua). Máximo MAX_OBS. */
+  setObstacles(list) {
+    const arr = this.uniforms.uObs.value;
+    for (let i = 0; i < MAX_OBS; i++) {
+      const o = list[i];
+      if (o) arr[i].set(o[0], o[1], o[2], 0); else arr[i].set(0, 0, 0, 0);
+    }
   }
 
   /** look: el de RenderSystem (rain, night). */
