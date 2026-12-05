@@ -13,6 +13,7 @@ import { buildCathedral } from './cathedral.js';
 import { Masonry } from './masonry.js';
 import { createProps } from './props.js';
 import { buildScenery } from './scenery.js';
+import { reserveFrontline, buildFrontline } from './frontline.js';
 import { createVegetation, updateVegetation } from './vegetation.js';
 import { renderMinimap } from './minimap.js';
 
@@ -86,6 +87,7 @@ export default class WorldSystem {
     W.reserve((C.x0 + C.x1) / 2 - 1.8, C.zc, (C.x1 - C.x0) / 2 + 2.4, (C.z1 - C.z0) / 2 + 2.2);
     W.reserve(layout.WINDMILL.x, layout.WINDMILL.z, layout.WINDMILL.r + 1, layout.WINDMILL.r + 1);
     for (const w of layout.RUINED_WALLS) W.reserve(w.x, w.z, w.axis === 'x' ? w.len / 2 + 0.5 : 1, w.axis === 'x' ? 1 : w.len / 2 + 0.5);
+    reserveFrontline(W);
     W.reserve(layout.BRIDGE.x, (layout.BRIDGE.z0 + layout.BRIDGE.z1) / 2, layout.BRIDGE.w / 2 + 1, (layout.BRIDGE.z1 - layout.BRIDGE.z0) / 2 + 1);
     for (const b of layout.BUILDINGS) buildBuilding(W, b);
     this._load('Levantando la catedral…', 0.42);
@@ -99,6 +101,7 @@ export default class WorldSystem {
     this._load('Colocando atrezo…', 0.5);
     await tick();
     buildScenery(W);
+    buildFrontline(W);
 
     this._load('Registrando colisiones…', 0.6);
     await tick();
