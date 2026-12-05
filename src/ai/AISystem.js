@@ -27,6 +27,8 @@ const SKIN_TONES = ['#f1c9a5', '#e0ac7e', '#c68e5f', '#a8714a', '#8a5a3b', '#5f3
 
 function rand(a, b) { return a + Math.random() * (b - a); }
 
+const _spawnProbe = new THREE.Vector3();
+
 export default class AISystem {
   constructor(ctx) {
     this.ctx = ctx;
@@ -138,6 +140,11 @@ export default class AISystem {
     });
     bus.on('destructible:destroyed', (e) => { if (e && e.id != null) this.brain.onColliderRemoved(e.id); });
     bus.on('game:matchEnd', () => { this.matchOver = true; });
+    // Orden de escuadra: los bots de esa escuadra replanifican ya (sin esperar a que caduque su objetivo)
+    bus.on('squad:order', ({ squad } = {}) => {
+      if (!squad || !this.active) return;
+      for (const m of squad.members) if (m.isAI && m.alive && typeof m.objUntil === 'number') { m.objUntil = 0; m.thinkTimer = Math.min(m.thinkTimer, 0.2); }
+    });
     bus.on('game:matchStart', () => { this.matchOver = false; this.smokes.length = 0; });
     bus.on('effects:smokeScreen', (e) => {
       if (e?.position) this.smokes.push({ x: e.position.x, y: e.position.y + 1.5, z: e.position.z, r: e.radius || 7, until: this.time + 22 });
@@ -358,6 +365,15 @@ export default class AISystem {
       return { id: 'enemy-base', name: 'Base enemiga', position: p.clone(), owner: null, capturingTeam: null, radius: 20 };
     }
     const enemy = s.team === 'blue' ? 'red' : 'blue';
+    // Escuadra: la orden del líder manda; sin orden, se sigue al líder (su objetivo si es bot, o
+    // las banderas cercanas a él si es humano) para que la escuadra se mueva junta.
+    const sq = s.squad;
+    const leader = sq && sq.leader !== s && sq.leader?.alive ? sq.leader : null;
+    if (sq?.order) {
+      const of = flags.find((f) => f.id === sq.order);
+      if (of) return of;
+    }
+    if (leader && leader.isAI && leader.objective && flags.includes(leader.objective)) return leader.objective;
     let best = null, bestScore = -Infinity;
     for (let i = 0; i < flags.length; i++) {
       const f = flags[i];
@@ -371,6 +387,7 @@ export default class AISystem {
       let assigned = 0;
       for (const o of this.soldiers) if (o !== s && o.alive && o.team === s.team && o.objective === f) assigned++;
       score -= assigned * 11;
+      if (leader) score -= leader.position.distanceTo(f.position) * 0.3;
       if (score > bestScore) { bestScore = score; best = f; }
     }
     return best;
@@ -535,6 +552,20 @@ export default class AISystem {
   _chooseSpawn(s, out) {
     const team = s.team;
     const enemy = team === 'blue' ? 'red' : 'blue';
+    // Junto al líder de escuadra (o a un compañero) si está a salvo: la escuadra se mantiene unida
+    const sq = s.squad;
+    const squads = this.ctx.systems.game?.squads;
+    if (sq && squads && this.time > 3 && Math.random() < 0.55) {
+      const mates = sq.leader && sq.leader !== s ? [sq.leader, ...sq.members] : sq.members;
+      for (const m of mates) {
+        if (m === s || !squads.canSpawnOn(m)) continue;
+        const ang = Math.random() * Math.PI * 2, r = rand(1.5, 3.5);
+        out.set(m.position.x + Math.cos(ang) * r, m.position.y, m.position.z + Math.sin(ang) * r);
+        try { this.ctx.physics.clampToBounds?.(out, 3); out.y = this.ctx.physics.getHeightAt(out.x, out.z); } catch { /* */ }
+        if (this.ctx.physics.isInsideStatic?.(_spawnProbe.set(out.x, out.y + 1, out.z))) continue;
+        return out;
+      }
+    }
     const flags = this._getFlags();
     let best = null, bestScore = -Infinity;
     if (flags && this.time > 3) {

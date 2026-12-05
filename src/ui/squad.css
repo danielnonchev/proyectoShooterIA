@@ -1,0 +1,47 @@
+/* HUD de escuadra (SquadHud.js) */
+:root { --fda-squad: #8fe07a; }
+
+.sq-panel {
+  margin-top: 12px; width: 210px; padding: 6px 8px 7px; background: rgba(10, 12, 9, .55);
+  border-left: 2px solid var(--fda-squad); font-size: 12px; letter-spacing: .5px; color: var(--fda-fg);
+}
+.sq-panel.is-hidden { display: none; }
+.sq-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.sq-name { font-weight: 700; letter-spacing: 2px; color: var(--fda-squad); font-size: 11px; }
+.sq-order { font-weight: 700; letter-spacing: 1.5px; color: var(--fda-amber); font-size: 10px; }
+.sq-rows { display: flex; flex-direction: column; gap: 3px; }
+.sq-row { display: grid; grid-template-columns: 16px 1fr 46px; align-items: center; gap: 6px; }
+.sq-row.me .sq-mname { color: var(--fda-amber); }
+.sq-row.dead { opacity: .45; }
+.sq-row.dead .sq-mname { text-decoration: line-through; }
+.sq-ico { width: 14px; height: 14px; color: var(--fda-squad); display: flex; }
+.sq-ico svg { width: 14px; height: 14px; }
+.sq-mname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sq-hp { height: 3px; background: rgba(236, 232, 220, .18); overflow: hidden; }
+.sq-hp-fill { display: block; height: 100%; background: var(--fda-squad); transform-origin: left; }
+.sq-hint { font-size: 10px; color: var(--fda-dim); margin-top: 4px; letter-spacing: .3px; }
+.sq-hint:empty { display: none; }
+
+.sq-marks { position: absolute; inset: 0; pointer-events: none; }
+.sq-mk {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; transition: opacity .15s;
+}
+.sq-mk-ico {
+  position: absolute; left: -6px; top: -10px; width: 0; height: 0;
+  border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid var(--fda-squad);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .8));
+}
+.sq-mk-name {
+  position: absolute; left: -80px; top: -26px; width: 160px; text-align: center; font-size: 11px;
+  color: var(--fda-squad); letter-spacing: .5px; text-shadow: 0 1px 2px rgba(0, 0, 0, .9); white-space: nowrap;
+}
+
+/* Bandera ordenada a la escuadra */
+.wmarker[data-order="1"] .wm-diamond { outline: 2px solid var(--fda-squad); outline-offset: 4px; }
+.wmarker[data-order="1"]::after {
+  content: 'OBJETIVO'; position: absolute; left: -40px; top: -34px; width: 80px; text-align: center;
+  font-size: 10px; font-weight: 700; letter-spacing: 2px; color: var(--fda-squad); text-shadow: 0 1px 2px rgba(0, 0, 0, .9);
+}
+
+/* Despliegue sobre compañeros */
+.dp-item.squad .dp-ico, .dp-pin.squad .dp-pin-ico { color: var(--fda-squad); }

@@ -65,8 +65,12 @@ export default class NetSystem {
     bus.on('spot:mark', (e) => {
       if (!this.inMatch || !e || e.fromNet || !e.target) return;
       const n = this._netIdOf(e.target);
-      if (n) this._broadcast({ t: 'M', n, tm: e.team === 'red' ? 1 : 0, tt: e.time || 10 }, true);
+      if (n) this._broadcast({ t: 'M', n, tm: e.team === 'red' ? 1 : 0, tt: e.time || 10, b: this._netIdOf(e.by) || undefined }, true);
     });
+    // Escuadras: el anfitrión las reenvía al cambiar (con un respiro para agrupar cambios seguidos)
+    const squadsDirty = () => { if (this.inMatch && this.isHost) this._squadAcc = Math.min(this._squadAcc ?? 0, 0.15); };
+    bus.on('squad:changed', squadsDirty);
+    bus.on('squad:order', (e) => { if (!e?.fromNet) squadsDirty(); });
     bus.on('artillery:plan', (e) => { if (this.inMatch && this.isHost) this._broadcast({ t: 'A', plan: e.plan }, true); });
     bus.on('game:matchEnd', (e) => {
       if (!this.inMatch || !this.isHost) return;
@@ -251,6 +255,9 @@ export default class NetSystem {
     return null;
   }
 
+  /** Cliente líder de escuadra: pide al anfitrión fijar (o quitar) la bandera objetivo. */
+  requestSquadOrder(squadId, flagId) { if (this.inMatch && !this.isHost) this._send(this.hostId, { t: 'QO', s: squadId, f: flagId || '' }, true); }
+
   /** Cliente: pide al anfitrión un bombardeo de racha en el punto p. */
   requestStrike(p) { if (this.inMatch) this._send(this.hostId, { t: 'R', p: A(p) }, true); }
 
@@ -422,7 +429,17 @@ export default class NetSystem {
       case 'M': {
         if (this.isHost) this._broadcast(msg, true, from);
         const tg = this._entity(msg.n);
-        if (tg) this.ctx.bus.emit('spot:mark', { target: tg, team: msg.tm ? 'red' : 'blue', time: msg.tt || 10, fromNet: true });
+        if (tg) this.ctx.bus.emit('spot:mark', { target: tg, team: msg.tm ? 'red' : 'blue', time: msg.tt || 10, by: msg.b ? this._entity(msg.b) : null, fromNet: true });
+        break;
+      }
+      case 'Q': if (!this.isHost) this.ctx.systems.game.squads.applyNet(msg.q, (nid) => this._entity(nid)); break;
+      case 'QO': {
+        // Un cliente líder ordena una bandera a su escuadra: solo vale si de verdad es el líder
+        if (!this.isHost) break;
+        const squads = this.ctx.systems.game.squads;
+        const sq = squads.list.find((q) => q.id === msg.s);
+        const who = this._entity(from);
+        if (sq && who && sq.leader === who) squads.setOrder(sq, msg.f || null, who);
         break;
       }
       case 'R':
@@ -587,6 +604,8 @@ export default class NetSystem {
       if (this._rosterAcc <= 0 && this.bots) { this._rosterAcc = 2; this._sendRoster(); }
       this._boardAcc = (this._boardAcc || 0) - dt;
       if (this._boardAcc <= 0) { this._boardAcc = 1; this._sendBoard(); }
+      this._squadAcc = (this._squadAcc ?? 0) - dt;
+      if (this._squadAcc <= 0) { this._squadAcc = 2; this._sendSquads(); }
     }
 
     // Marionetas
@@ -636,6 +655,11 @@ export default class NetSystem {
         e.isPlayer || e.isHuman ? 1 : 0, s.best || 0]);
     }
     this._broadcast({ t: 'T', r: rows }, true);
+  }
+
+  _sendSquads() {
+    const q = this.ctx.systems.game.squads.serialize((e) => this._netIdOf(e));
+    this._broadcast({ t: 'Q', q }, true);
   }
 
   _sendGameState() {

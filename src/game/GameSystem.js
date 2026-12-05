@@ -12,10 +12,12 @@ import { Artillery } from './Artillery.js';
 import { Support } from './Support.js';
 import { Streaks } from './Streaks.js';
 import { Vehicles } from './Vehicles.js';
+import { Squads } from './Squads.js';
+import { Spotting } from './Spotting.js';
 import { getClass, loadClass, saveClass, REVIVE_WINDOW } from './Classes.js';
 import { loadEnv, resolveEnv } from '../render/Environment.js';
 
-const POINTS = { kill: 100, headshot: 50, assist: 50, capture: 250, neutralize: 100, defend: 0, revive: 100 };
+const POINTS = { kill: 100, headshot: 50, assist: 50, capture: 250, neutralize: 100, defend: 0, revive: 100, squadOrder: 100, squadSpawn: 10 };
 
 const _v = new THREE.Vector3();
 const _look = new THREE.Vector3();
@@ -28,6 +30,8 @@ export default class GameSystem {
     this.support = new Support(ctx, this);
     this.streaks = new Streaks(ctx, this);
     this.vehicles = new Vehicles(ctx, this);
+    this.squads = new Squads(ctx, this);
+    this.spotting = new Spotting(ctx, this);
     this.playerClass = loadClass();
     this.netBoard = null;            // multijugador (cliente): tabla que manda el anfitrión
     this.flags = this.conquest.flags;
@@ -168,6 +172,19 @@ export default class GameSystem {
         position: f.position.clone(), available: enemies === 0, contested: enemies > 0,
       });
     }
+    // Compañeros de escuadra vivos (la posición es la suya, viva: el mapa de despliegue la sigue)
+    const pe = this.ctx.systems.player?.entity;
+    const sq = pe?.squad;
+    if (sq) {
+      for (const m of sq.members) {
+        if (m === pe || !m.alive) continue;
+        const ok = this.squads.canSpawnOn(m);
+        opts.push({
+          id: `squad:${m.id}`, type: 'squad', entity: m, name: `${sq.name} · ${m.name || 'Compañero'}`,
+          position: m.position, available: ok, contested: !ok, leader: sq.leader === m,
+        });
+      }
+    }
     return opts;
   }
 
@@ -279,6 +296,7 @@ export default class GameSystem {
       const s = this._ensureStats(e);
       if (s) s.captures++;
       this._score(e, POINTS.capture, `+${POINTS.capture} BANDERA CAPTURADA`);
+      if (e.squad?.order === flag.id) this._score(e, POINTS.squadOrder, `+${POINTS.squadOrder} ORDEN DE ESCUADRA`);
     }
   }
 
@@ -286,6 +304,7 @@ export default class GameSystem {
     if (!this.matchActive || !team) return;
     for (const e of this.ctx.entities.query({ team, alive: true, center: flag.position, radius: CAPTURE_RADIUS })) {
       this._score(e, POINTS.neutralize, `+${POINTS.neutralize} BANDERA NEUTRALIZADA`);
+      if (e.squad?.order === flag.id) this._score(e, POINTS.squadOrder / 2, `+${POINTS.squadOrder / 2} ORDEN DE ESCUADRA`);
     }
   }
 
@@ -377,7 +396,14 @@ export default class GameSystem {
     let opt = opts.find((o) => o.id === spawnId && o.available !== false) || opts[0];
     let pos;
     if (opt.type === 'flag') pos = this._spawnNear(opt.position, 4, 9);
-    else pos = this._baseSpawn(this.myTeam());
+    else if (opt.type === 'squad') {
+      // detrás del compañero, a 1,5–3 m
+      const m = opt.entity;
+      const yaw = m.yaw ?? m.rotation?.y ?? 0;
+      _v.set(m.position.x + Math.sin(yaw) * 2, m.position.y, m.position.z + Math.cos(yaw) * 2);
+      pos = this._spawnNear(_v, 0.5, 2.5);
+      this._score(this.ctx.systems.player?.entity, POINTS.squadSpawn, '');
+    } else pos = this._baseSpawn(this.myTeam());
     r.dead = false; r.ready = false; r.killer = null; r.weapon = ''; r.headshot = false;
     this._spawnPlayer(pos);
     this.ctx.input.requestPointerLock();
@@ -451,6 +477,8 @@ export default class GameSystem {
       this.support.update(dt, true);
       this.streaks.update(dt, true);
       this.vehicles.update(dt, true);
+      this.squads.update(dt);
+      this.spotting.update(dt);
       const r = this.respawn;
       if (r.dead && !r.ready) {
         r.timer -= dt;

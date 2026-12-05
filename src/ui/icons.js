@@ -21,6 +21,7 @@ export const ICONS = {
   headshot: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2"/></svg>`,
   rifle: `<svg viewBox="0 0 64 18" aria-hidden="true"><path d="M2 7h30l3-3h10v3h17v3H46l-2 2h-6l-3 5h-6l2-5H20l-4 4H8l2-4H2z" fill="currentColor"/></svg>`,
   explosion: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l2 6 5-4-2 6 6 1-5 3 4 5-6-2-1 6-3-5-4 4 1-6-6 0 5-4-4-5 6 1z" fill="currentColor"/></svg>`,
+  squad: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="7" r="3" fill="currentColor"/><circle cx="16" cy="7" r="3" fill="currentColor"/><path d="M2 20c0-4 2.5-7 6-7s6 3 6 7zM12.5 13.4c1-.3 2.2-.4 3.5-.4 3.5 0 6 3 6 7h-6.2c0-2.6-1.2-5-3.3-6.6z" fill="currentColor"/></svg>`,
   base: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V9l9-6 9 6v12h-6v-6H9v6z" fill="currentColor"/></svg>`,
   flag: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2v20" stroke="currentColor" stroke-width="2"/><path d="M6 3h13l-3 4 3 4H6z" fill="currentColor"/></svg>`,
   stand: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="3.5" r="2.2" fill="currentColor"/><path d="M10 7h4l1 7h-2l-.5 8h-1L11 14H9z" fill="currentColor"/></svg>`,

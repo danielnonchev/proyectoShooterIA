@@ -149,10 +149,11 @@ export class DeployScreen {
     this.list.textContent = '';
     for (const o of opts) {
       const avail = o.available !== false;
-      const item = h(`button.dp-item.interactive${o.id === this.selected ? '.sel' : ''}${avail ? '' : '.off'}`, { type: 'button' },
-        h('span.dp-ico', { html: o.type === 'base' ? ICONS.base : ICONS.flag }),
+      const sq = o.type === 'squad';
+      const item = h(`button.dp-item.interactive${o.id === this.selected ? '.sel' : ''}${avail ? '' : '.off'}${sq ? '.squad' : ''}`, { type: 'button' },
+        h('span.dp-ico', { html: o.type === 'base' ? ICONS.base : sq ? ICONS.squad : ICONS.flag }),
         h('span.dp-name', o.name),
-        h('span.dp-state', avail ? (o.type === 'base' ? 'SEGURO' : 'ALIADA') : 'EN DISPUTA'));
+        h('span.dp-state', avail ? (o.type === 'base' ? 'SEGURO' : sq ? (o.leader ? 'LÍDER' : 'ESCUADRA') : 'ALIADA') : (sq ? 'EN COMBATE' : 'EN DISPUTA')));
       if (avail) {
         item.addEventListener('click', () => this.select(o.id));
         item.addEventListener('dblclick', () => { this.select(o.id); this.deploy(); });
@@ -167,8 +168,8 @@ export class DeployScreen {
     this._pinData = opts;
     for (const o of opts) {
       const avail = o.available !== false;
-      const pin = h(`button.dp-pin.interactive${o.id === this.selected ? '.sel' : ''}${avail ? '' : '.off'}`, { type: 'button', title: o.name },
-        h('span.dp-pin-ico', { html: o.type === 'base' ? ICONS.base : ICONS.flag }));
+      const pin = h(`button.dp-pin.interactive${o.id === this.selected ? '.sel' : ''}${avail ? '' : '.off'}${o.type === 'squad' ? '.squad' : ''}`, { type: 'button', title: o.name },
+        h('span.dp-pin-ico', { html: o.type === 'base' ? ICONS.base : o.type === 'squad' ? ICONS.squad : ICONS.flag }));
       pin.dataset.id = o.id;
       if (avail) {
         pin.addEventListener('click', () => this.select(o.id));

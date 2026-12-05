@@ -5,6 +5,7 @@ import { h, svg, setText, toggle, show, setStyle, fireModeLabel } from './dom.js
 import { ICONS, SCOPE_RETICLE } from './icons.js';
 import { Minimap } from './Minimap.js';
 import { HudExtras } from './HudExtras.js';
+import { SquadHud } from './SquadHud.js';
 
 const PX_PER_DEG = 3.2;
 const COMPASS_W = 520;
@@ -42,7 +43,10 @@ export class Hud {
     this._buildConquest();
     this._buildCapture();
     this.minimap = new Minimap(ctx, mapData);
-    this.el.appendChild(h('div.hud-tl', this.minimap.el));
+    const tl = h('div.hud-tl', this.minimap.el);
+    this.el.appendChild(tl);
+    this.squadHud = new SquadHud(ctx, this);
+    this.squadHud.mount(tl, this.el);
     this._buildKillfeed();
     this._buildHealth();
     this._buildAmmo();
@@ -462,6 +466,7 @@ export class Hud {
   update(dt) {
     const { ctx } = this;
     try { this.extras.update(dt); } catch (err) { if (!this._xErr) { this._xErr = true; console.warn('[hud] extras', err); } }
+    try { this.squadHud.update(dt); } catch (err) { if (!this._sqErr) { this._sqErr = true; console.warn('[hud] escuadra', err); } }
     const { camera, systems } = ctx;
     const player = systems.player?.entity;
     const alive = !!(player && player.alive);
@@ -611,6 +616,7 @@ export class Hud {
     const player = this.ctx.systems.player?.entity;
     const inFlag = player && player.alive ? this.ctx.systems.game?.getFlagAt?.(player.position) : null;
     const scoped = this.ads.scope;
+    const order = this.ctx.systems.game?.squads?.mine()?.order || '';
     for (const f of flags) {
       const m = this.markers.get(f.id);
       if (!m) continue;
@@ -635,6 +641,8 @@ export class Hud {
       if (dr !== m.d) { m.d = dr; setText(m.dist, `${dr} m`); }
       const owner = f.owner || 'none';
       if (m.el.dataset.owner !== owner) m.el.dataset.owner = owner;
+      const ord = f.id === order ? '1' : '';
+      if ((m.el.dataset.order || '') !== ord) m.el.dataset.order = ord;
       const cap = f.capturingTeam && Math.abs(f.control) < 1 ? '1' : '';
       if ((m.el.dataset.cap || '') !== cap) m.el.dataset.cap = cap;
     }

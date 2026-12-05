@@ -1,6 +1,7 @@
 // Minimapa giratorio (HUD) y mapa táctico completo (despliegue), ambos en canvas 2D.
 import { h } from './dom.js';
 
+const SQUAD_COLOR = '#8fe07a';
 const SPOT_TIME = 6;      // s que un enemigo avistado sigue en el mapa
 const FIRE_SPOT_TIME = 2; // s tras disparar sin silenciador cerca de un aliado
 
@@ -255,6 +256,7 @@ export class Minimap {
     // Entidades.
     const myTeam = ctx.systems.game?.myTeam?.() || 'blue';
     const blueCol = ctx.config.teams[myTeam].color, redCol = ctx.config.teams[myTeam === 'blue' ? 'red' : 'blue'].color;
+    const mySquad = p?.squad || null;
     for (const e of ctx.entities.all()) {
       if (!e.alive || e.isPlayer) continue;
       const isAlly = e.team === myTeam;
@@ -263,7 +265,7 @@ export class Minimap {
       if (o.x < -6 || o.y < -6 || o.x > size + 6 || o.y > size + 6) continue;
       if (isAlly) {
         g.beginPath(); g.arc(o.x, o.y, 3.4, 0, Math.PI * 2);
-        g.fillStyle = blueCol; g.fill();
+        g.fillStyle = mySquad && e.squad === mySquad ? SQUAD_COLOR : blueCol; g.fill();
         g.lineWidth = 1; g.strokeStyle = 'rgba(0,0,0,.7)'; g.stroke();
       } else {
         g.save(); g.translate(o.x, o.y); g.rotate(Math.PI / 4);
@@ -341,8 +343,9 @@ export function drawTacticalMap(ctx, data, canvas, cssSize, opts = {}) {
     const ally = e.team === myTeam;
     if (!ally && !data.isSpotted(e)) continue;
     const p = project(e.position.x, e.position.z);
-    g.beginPath(); g.arc(p.x, p.y, ally ? 3 : 3.2, 0, Math.PI * 2);
-    g.fillStyle = ctx.config.teams[e.team]?.color || '#ccc'; g.fill();
+    const mate = ally && e.squad && e.squad === ctx.systems.player?.entity?.squad;
+    g.beginPath(); g.arc(p.x, p.y, mate ? 4 : ally ? 3 : 3.2, 0, Math.PI * 2);
+    g.fillStyle = mate ? SQUAD_COLOR : ctx.config.teams[e.team]?.color || '#ccc'; g.fill();
   }
   for (const f of flags) {
     const p = project(f.position.x, f.position.z);
