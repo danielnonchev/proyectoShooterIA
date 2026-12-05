@@ -657,6 +657,50 @@ export function genBarrel(S = 256, paint = [0.45, 0.08, 0.06], band = [0.75, 0.6
   return w.pack(2);
 }
 
+/** Corteza de abedul: blanca, con lenticelas oscuras horizontales y manchas negras. (u alrededor, v a lo largo) */
+export function genBirchBark(S = 256, seed = 38) {
+  const N = makeTileNoise(seed), w = new Work(S), R = N.rand;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S, i = y * S + x;
+    const n = N.fbm(u, v, 4, 4) * 0.5 + 0.5;
+    const peel = N.perlin(u * 3, v * 24, 3) * 0.5 + 0.5;
+    const k = 0.82 + n * 0.2 - peel * 0.08;
+    w.set(i, 0.8 * k, 0.78 * k, 0.72 * k);
+    w.h[i] = 0.5 + n * 0.1; w.rough[i] = 0.75;
+  }
+  // lenticelas: trazos horizontales cortos y oscuros
+  for (let k = 0; k < S * 1.6; k++) {
+    const x = R() * S, y = R() * S, len = S / 30 * (0.4 + R() * 1.4);
+    const c = 0.06 + R() * 0.12;
+    stroke(w, x, y, (R() - 0.5) * 0.12, len, 0.7 + R() * 0.8, 0.2, 0.2, [c, c * 0.95, c * 0.9], [c, c * 0.95, c * 0.9], 0.9);
+  }
+  // manchas negras grandes (nudos y grietas de la base)
+  for (let k = 0; k < 7; k++) {
+    const cx = R() * S, cy = R() * S, rx = S * (0.03 + R() * 0.05), ry = rx * (0.4 + R() * 0.4);
+    for (let a = -rx; a <= rx; a++) for (let b = -ry; b <= ry; b++) {
+      if ((a / rx) ** 2 + (b / ry) ** 2 > 1) continue;
+      const i = w.idx(Math.round(cx + a), Math.round(cy + b));
+      w.set(i, 0.07, 0.065, 0.06); w.h[i] = 0.3; w.rough[i] = 0.95;
+    }
+  }
+  return w.pack(2);
+}
+
+/** Normales de ondas de agua (RGB) + ruido de espuma en A. Tileable. */
+export function genWaterNormal(S = 256) {
+  const N = makeTileNoise(77), w = new Work(S);
+  const foam = new Uint8Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S, i = y * S + x;
+    w.h[i] = N.fbm(u, v, 4, 4) * 0.6 + N.fbm(u + 0.43, v + 0.17, 10, 2) * 0.12 + (1 - N.ridged(u + 0.2, v + 0.6, 5, 3)) * 0.2;
+    // espuma en jirones: fBm estirado + algo de ridged
+    foam[i] = clamp255(sat(N.fbm(u, v, 6, 4) * 0.7 + 0.5 + (N.ridged(u + 0.5, v, 12, 2) - 0.5) * 0.4));
+  }
+  const out = w.pack(1.6).normal;
+  for (let i = 0; i < S * S; i++) out[i * 4 + 3] = foam[i];
+  return out;
+}
+
 /** Textura de ruido macro (4 canales independientes) para variación a gran escala. */
 export function genMacroNoise(S = 256) {
   const N = makeTileNoise(40);

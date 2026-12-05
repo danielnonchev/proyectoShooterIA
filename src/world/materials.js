@@ -80,6 +80,8 @@ export class WorldMaterials {
     steps.push(['hay', () => this._pbr(TG.genDryGrass(256))]);
     steps.push(['leafA', () => ({ map: makeTexture(TG.genLeafCluster(512, 31).albedo, 512, 512, { srgb: true, aniso: 4 }) })]);
     steps.push(['leafB', () => ({ map: makeTexture(TG.genLeafCluster(512, 35, [[0.3, 0.33, 0.1], [0.36, 0.36, 0.12], [0.24, 0.3, 0.09], [0.4, 0.34, 0.1]]).albedo, 512, 512, { srgb: true, aniso: 4 }) })]);
+    steps.push(['birchBark', () => this._pbr(TG.genBirchBark(256))]);
+    steps.push(['leafBirch', () => ({ map: makeTexture(TG.genLeafCluster(512, 37, [[0.34, 0.42, 0.12], [0.42, 0.47, 0.15], [0.3, 0.38, 0.1], [0.46, 0.45, 0.17], [0.38, 0.44, 0.13]]).albedo, 512, 512, { srgb: true, aniso: 4 }) })]);
     steps.push(['pine', () => ({ map: makeTexture(TG.genPineBranch(512, 32).albedo, 512, 512, { srgb: true, aniso: 4 }) })]);
     steps.push(['impostor', () => { const g = TG.genTreeImpostor(256, 33); return { map: makeTexture(g.albedo, g.width, g.height, { srgb: true, repeat: false, aniso: 4 }) }; }]);
     steps.push(['barrelRed', () => this._pbr(TG.genBarrel(256, [0.45, 0.08, 0.06], [0.75, 0.62, 0.12], 34))]);
@@ -127,7 +129,8 @@ export class WorldMaterials {
     M.glassDark = new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.2, metalness: 0.1 });
     M.tire = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.95 });
     const leaf = (key) => new THREE.MeshStandardMaterial({ map: T[key].map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9, vertexColors: true });
-    M.leafA = leaf('leafA'); M.leafB = leaf('leafB'); M.pine = leaf('pine');
+    M.leafA = leaf('leafA'); M.leafB = leaf('leafB'); M.pine = leaf('pine'); M.leafBirch = leaf('leafBirch');
+    M.birchBark = std('birchBark', { roughness: 0.85 });
     M.impostor = new THREE.MeshStandardMaterial({ map: T.impostor.map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, vertexColors: true });
     return this;
   }

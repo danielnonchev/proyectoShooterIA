@@ -63,6 +63,9 @@ uniform sampler2DArray uNrm;
 uniform sampler2D uSplatA;
 uniform sampler2D uSplatB;
 uniform sampler2D uMacro;
+uniform sampler2D uDetail;
+uniform float uRain;
+uniform float uTime;
 varying vec3 vWPos;
 varying vec3 vWNrm;
 vec3 gLayerCol; vec3 gLayerNrm;
@@ -75,13 +78,32 @@ void tLayer(float layer, float w, vec2 wp, float scale, vec2 dx, vec2 dy) {
   gLayerNrm = mix(gLayerNrm, n, w);
 }
 float tSharp(float w, float n) { return smoothstep(0.32, 0.68, w + (n - 0.5) * 0.55); }
+float th21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// anillos de gotas de lluvia sobre charcos (pendiente xy)
+vec2 tRainRings(vec2 p, float t) {
+  vec2 acc = vec2(0.0);
+  for (int k = 0; k < 2; k++) {
+    vec2 q = p * 1.9 + float(k) * 0.41;
+    vec2 id = floor(q), f = fract(q) - 0.5;
+    float h = th21(id + float(k) * 7.0);
+    vec2 c = vec2(th21(id + 3.1), th21(id + 5.7)) - 0.5;
+    float ph = fract(t * 1.3 + h);
+    vec2 d = f - c * 0.6;
+    float r = length(d);
+    float ring = sin((r - ph * 0.45) * 55.0) * smoothstep(0.08, 0.0, abs(r - ph * 0.45)) * (1.0 - ph);
+    acc += (r > 0.001 ? d / r : vec2(0.0)) * ring;
+  }
+  return acc;
+}
 `;
 
 export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
   const splatA = makeSplatTexture(hf.splatA), splatB = makeSplatTexture(hf.splatB);
+  const detail = makeSplatTexture(hf.groundDetail);
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   const uniforms = {
     uAlb: { value: tex.albedo }, uNrm: { value: tex.normal }, uSplatA: { value: splatA }, uSplatB: { value: splatB }, uMacro: { value: tex.macro },
+    uDetail: { value: detail }, uRain: { value: 0 }, uTime: { value: 0 },
   };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -120,6 +142,33 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
         tLayer(4.0, asphalt, wp, 0.21, dx, dy);
         tLayer(3.0, rockW * (1.0 - asphalt), wp, 0.13, dx, dy);
         vec3 col = gLayerCol;
+        // ── Caminos de tierra: rodadas y charcos; orillas húmedas; suelo mojado con lluvia ──
+        vec4 det = texture2D(uDetail, suv);
+        float onRoad = dirt * (1.0 - asphalt) * (1.0 - step(0.995, det.r));
+        float rut = 0.0;
+        vec2 rutGrad = vec2(0.0);
+        if (onRoad > 0.01) {
+          float sd = (det.r - 0.50196) * 8.0315;
+          float e = (abs(sd) - 0.84) / 0.27;
+          float ge = exp(-e * e);
+          rut = ge * onRoad;
+          float tx = ${(1 / HF_N).toFixed(6)};
+          float gx = (texture2D(uDetail, suv + vec2(tx, 0.0)).r - texture2D(uDetail, suv - vec2(tx, 0.0)).r) * 4.0157;
+          float gz = (texture2D(uDetail, suv + vec2(0.0, tx)).r - texture2D(uDetail, suv - vec2(0.0, tx)).r) * 4.0157;
+          float dh = 0.085 * 2.0 * e * ge / 0.27 * sign(sd) * onRoad;
+          rutGrad = vec2(gx, gz) * dh;
+          float pn = texture2D(uMacro, wp * 0.061 + vec2(0.37, 0.11)).r + rut * 0.2 + (1.0 - min(abs(sd) / 2.2, 1.0)) * 0.04;
+          float th = mix(0.7, 0.6, uRain);
+          gPuddle = onRoad * smoothstep(th, th + 0.03, pn);
+          col *= 1.0 - 0.3 * onRoad * smoothstep(th - 0.07, th, pn);   // borde mojado
+          col = mix(col, col * vec3(0.3, 0.29, 0.27), gPuddle);
+        }
+        // charcos en el barro (orillas, cráteres) solo con lluvia
+        float pm = mud * uRain * smoothstep(0.62, 0.66, texture2D(uMacro, wp * 0.083 + vec2(0.5, 0.2)).r);
+        gPuddle = max(gPuddle, pm);
+        col *= 1.0 - 0.2 * rut;
+        gWet = max(det.g * 0.85, uRain * 0.75);
+        col *= 1.0 - 0.3 * gWet * (1.0 - asphalt * 0.4);
         // variación macro de color y quemaduras
         col *= 0.78 + 0.5 * mac.r;
         col *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), mac2.b * (1.0 - dirt) * (1.0 - asphalt));
@@ -128,8 +177,13 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
         gTerrainRough = gLayerNrm.b;
         gTerrainNrm = (gLayerNrm.rg - 0.5) * 2.0;
         gTerrainNrm *= mix(1.0, 0.0, smoothstep(40.0, 140.0, length(vViewPosition)));
+        gTerrainNrm += vec2(-rutGrad.x, rutGrad.y) * 1.1;
+        gTerrainNrm *= 1.0 - gPuddle * 0.92;
+        if (gPuddle > 0.01 && uRain > 0.01) gTerrainNrm += tRainRings(wp, uTime) * 0.5 * uRain * gPuddle;
       }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * (0.55 + 0.6 * gTerrainRough), 0.4, 1.0);')
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(roughness * (0.55 + 0.6 * gTerrainRough), 0.4, 1.0);
+      roughnessFactor = mix(roughnessFactor, 0.32, gWet * 0.8);
+      roughnessFactor = mix(roughnessFactor, 0.03, gPuddle);`)
       .replace('#include <normal_fragment_maps>', /* glsl */`
       {
         vec3 wn = normalize(vWNrm + vec3(gTerrainNrm.x, 0.0, -gTerrainNrm.y) * 0.9);
@@ -138,7 +192,7 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
           normal *= faceDirection;
         #endif
       }`);
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'float gTerrainRough; vec2 gTerrainNrm;\nvoid main() {');
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'float gTerrainRough; vec2 gTerrainNrm; float gPuddle = 0.0; float gWet = 0.0;\nvoid main() {');
   };
   mat.customProgramCacheKey = () => 'terrainSplat';
   mat.userData.uniforms = uniforms;

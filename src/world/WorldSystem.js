@@ -16,6 +16,7 @@ import { buildScenery } from './scenery.js';
 import { reserveFrontline, buildFrontline } from './frontline.js';
 import { createVegetation, updateVegetation } from './vegetation.js';
 import { renderMinimap } from './minimap.js';
+import { Nature } from './nature.js';
 
 // Lotes pequeños que en calidad baja no proyectan sombra (ver _applyDetailShadows).
 const DETAIL_SHADOW_RE = /^(deco|sandbag|fences|rocks|rubble|barrels|hay|poles|hedgehogs|barriers|cath_(archHead|tymp|rose|pinnacle|shaft|hood))/;
@@ -121,9 +122,13 @@ export default class WorldSystem {
     this._load('Plantando hierba y bosque…', 0.84);
     await tick();
     const u = terrainMat.userData.uniforms;
-    this.grass = new GrassField(makeHeightTexture(hf), u.uSplatA.value, u.uSplatB.value, this.wind);
+    const heightTex = makeHeightTexture(hf);
+    this.grass = new GrassField(heightTex, u.uSplatA.value, u.uSplatB.value, this.wind);
     this.grass.setDensity(config.preset.grassDensity);
     scene.add(this.grass.mesh);
+    this.nature = new Nature(hf, heightTex, terrainMat);
+    this.nature.setPreset(config.preset);
+    scene.add(this.nature.group);
 
     this.vegetation = createVegetation(W, config.preset);
     this._treeCount = config.preset.treeCount;
@@ -150,6 +155,7 @@ export default class WorldSystem {
     const p = e?.preset || this.ctx.config.preset;
     if (!p || !this.W) return;
     this.grass?.setDensity(p.grassDensity);
+    this.nature?.setPreset(p);
     this._applyDetailShadows(p);
     if (p.treeCount !== this._treeCount) {
       this._treeCount = p.treeCount;
@@ -273,13 +279,20 @@ export default class WorldSystem {
 
   getHeightAt(x, z) { return this.hf.getHeight(x, z); }
 
+  /** Profundidad del agua del arroyo en (x,z) en metros (0 si está seco). Máx. ~1 m; ~1,5 m en la poza del puente. */
+  waterDepthAt(x, z) { return this.hf ? this.hf.waterDepthAt(x, z) : 0; }
+
+  /** Altura de la superficie del agua en (x,z), o null si no hay agua (para salpicaduras). */
+  waterSurfaceAt(x, z) { return this.hf ? this.hf.waterSurfaceAt(x, z) : null; }
+
   update(dt, elapsed) {
     const t = elapsed ?? this.ctx.time.elapsed;
     const w = this.wind;
     const ang = 0.6 + 0.35 * Math.sin(t * 0.045) + 0.12 * Math.sin(t * 0.17);
     w.direction.set(Math.cos(ang), Math.sin(ang));
     w.strength = Math.min(1, Math.max(0.25, 0.58 + 0.2 * Math.sin(t * 0.13) + 0.14 * Math.sin(t * 0.41 + 1.3)));
-    this.grass?.update(t, this.ctx.camera);
+    this.grass?.update(t, this.ctx.camera, this.ctx.entities?.list);
+    this.nature?.update(t, this.ctx.camera, this.ctx.systems?.render?.look);
     updateVegetation(t, w.strength);
     if (this.windmillHub) this.windmillHub.rotation.z += dt * (0.18 + w.strength * 0.55);
     this.masonry?.update(dt);

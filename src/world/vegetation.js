@@ -5,6 +5,7 @@ import { mulberry32 } from '../core/noise.js';
 import { Batch, scaleUV } from './instancing.js';
 import { merge } from './props.js';
 import { BASES, FLAGS, smoothstep } from './layout.js';
+import { trailMask, trailDist, clearingMask } from './forest.js';
 
 const _n = new THREE.Vector3();
 
@@ -41,56 +42,102 @@ function foliageGeometry(cards) {
   return g;
 }
 
-function deciduousTemplate(seed) {
+/**
+ * Árbol de hoja ancha genérico (caducifolio, roble, abedul): tronco + ramas + copa de tarjetas.
+ * o: {trunkH:[a,b], rTop, rBase, crown:[rx,ry,rz], crownJit, cards, card:[a,b], branches, brLen:[a,b], brTilt:[a,b], crownUp}
+ */
+function broadleafTemplate(seed, o) {
   const rand = mulberry32(seed);
-  const trunkH = 3.6 + rand() * 1.2;
+  const trunkH = o.trunkH[0] + rand() * (o.trunkH[1] - o.trunkH[0]);
   const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.13, 0.3, trunkH + 1.6, 7); trunk.translate(0, (trunkH + 1.6) / 2, 0);
+  const trunk = new THREE.CylinderGeometry(o.rTop, o.rBase, trunkH + 1.6, 7); trunk.translate(0, (trunkH + 1.6) / 2, 0);
   parts.push(trunk);
-  for (let i = 0; i < 4; i++) {
-    const a = rand() * 6.28, len = 1.8 + rand() * 1.2;
-    const br = new THREE.CylinderGeometry(0.04, 0.11, len, 5); br.translate(0, len / 2, 0);
-    br.rotateZ(-(0.7 + rand() * 0.4)); br.rotateY(a); br.translate(0, trunkH - 0.2 + rand() * 1.4, 0);
+  for (let i = 0; i < o.branches; i++) {
+    const a = rand() * 6.28, len = o.brLen[0] + rand() * (o.brLen[1] - o.brLen[0]);
+    const br = new THREE.CylinderGeometry(o.rTop * 0.3, o.rTop * 0.85, len, 5); br.translate(0, len / 2, 0);
+    br.rotateZ(-(o.brTilt[0] + rand() * (o.brTilt[1] - o.brTilt[0]))); br.rotateY(a); br.translate(0, trunkH - 0.2 + rand() * 1.4, 0);
     parts.push(br);
   }
-  const tg = merge(parts); scaleUV(tg, 2, 4);
-  const cards = [], center = [0, trunkH + 1.7, 0], R = [2.5 + rand() * 0.6, 2.0 + rand() * 0.4, 2.5 + rand() * 0.6];
+  const tg = merge(parts); scaleUV(tg, o.uvU ?? 2, o.uvV ?? 4);
+  const j = o.crownJit ?? 0.5;
+  const cards = [], center = [0, trunkH + (o.crownUp ?? 1.7), 0];
+  const R = [o.crown[0] + rand() * j, o.crown[1] + rand() * j * 0.7, o.crown[2] + rand() * j];
   const q = new THREE.Quaternion(), e = new THREE.Euler();
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < o.cards; i++) {
     let x, y, z;
     do { x = rand() * 2 - 1; y = rand() * 2 - 1; z = rand() * 2 - 1; } while (x * x + y * y + z * z > 1);
     e.set((rand() - 0.5) * 2.2, rand() * 6.28, (rand() - 0.5) * 2.2);
     q.setFromEuler(e);
-    cards.push({ pos: [x * R[0], center[1] + y * R[1], z * R[2]], quat: q.clone(), w: 2.3 + rand() * 1.6, h: 2.3 + rand() * 1.6, shade: 0.8 + rand() * 0.35, center, rad: R[1] });
+    const s = o.card[0] + rand() * (o.card[1] - o.card[0]);
+    cards.push({ pos: [x * R[0], center[1] + y * R[1], z * R[2]], quat: q.clone(), w: s, h: s * (0.85 + rand() * 0.3), shade: 0.8 + rand() * 0.35, center, rad: R[1] });
   }
-  return { trunk: tg, foliage: foliageGeometry(cards), height: trunkH + 4, trunkH };
+  return { trunk: tg, foliage: foliageGeometry(cards), height: center[1] + R[1], trunkH, trunkR: o.rBase };
 }
 
-function pineTemplate(seed) {
+const deciduousTemplate = (seed) => broadleafTemplate(seed, {
+  trunkH: [3.6, 4.8], rTop: 0.13, rBase: 0.3, crown: [2.5, 2.0, 2.5], crownJit: 0.6, cards: 40, card: [2.3, 3.9],
+  branches: 4, brLen: [1.8, 3.0], brTilt: [0.7, 1.1],
+});
+const oakTemplate = (seed) => broadleafTemplate(seed, {
+  trunkH: [2.4, 3.0], rTop: 0.22, rBase: 0.5, crown: [3.6, 2.5, 3.6], crownJit: 0.7, cards: 48, card: [2.6, 4.2],
+  branches: 6, brLen: [2.4, 3.6], brTilt: [0.95, 1.3], crownUp: 1.9,
+});
+const birchTemplate = (seed) => broadleafTemplate(seed, {
+  trunkH: [5.6, 7.0], rTop: 0.07, rBase: 0.17, crown: [1.5, 2.7, 1.5], crownJit: 0.4, cards: 30, card: [1.4, 2.4],
+  branches: 5, brLen: [1.0, 1.9], brTilt: [0.35, 0.65], crownUp: 0.9, uvU: 1, uvV: 3,
+});
+
+/** Pino: o = {H:[a,b], bare (fracción de tronco sin ramas), L (largo de rama base), whorls}. */
+function pineTemplate(seed, o = {}) {
   const rand = mulberry32(seed);
-  const H = 8 + rand() * 2;
-  const trunk = new THREE.CylinderGeometry(0.06, 0.26, H, 6); trunk.translate(0, H / 2, 0);
+  const Hr = o.H || [8, 10];
+  const H = Hr[0] + rand() * (Hr[1] - Hr[0]);
+  const rBase = o.rBase ?? 0.26;
+  const trunk = new THREE.CylinderGeometry(0.06, rBase, H, 6); trunk.translate(0, H / 2, 0);
   scaleUV(trunk, 2, 4);
   const cards = [], center = [0, H * 0.55, 0];
   const q = new THREE.Quaternion(), e = new THREE.Euler();
-  const whorls = 11;
+  const whorls = o.whorls ?? 11, y0 = o.y0 ?? 1.6, L0 = o.L ?? 2.9;
   const roll = new THREE.Quaternion();
   for (let i = 0; i < whorls; i++) {
-    const t = i / (whorls - 1), y = 1.6 + t * (H - 2.2), L = 2.9 * (1 - t * 0.8) + 0.35, n = Math.max(4, Math.round(8 - t * 4));
+    const t = i / (whorls - 1), y = y0 + t * (H - y0 - 0.6), L = L0 * (1 - t * 0.8) + 0.35, n = Math.max(4, Math.round(8 - t * 4));
     for (let k = 0; k < n; k++) {
       const a = (k / n) * 6.28 + i * 0.7 + rand() * 0.3;
       e.set(0, a, -(0.2 + rand() * 0.35), 'YXZ'); // inclinación hacia abajo
       q.setFromEuler(e);
-      const py = y + (rand() - 0.5) * 0.3, shade = 0.8 + rand() * 0.3;
-      cards.push({ pos: [0, py, 0], quat: q.clone(), w: L, h: L * 0.9, shade, center, rad: H * 0.5, originEdge: true });
+      const py = y + (rand() - 0.5) * 0.3, shade = 0.8 + rand() * 0.3, Lk = L * (0.85 + rand() * 0.3);
+      cards.push({ pos: [0, py, 0], quat: q.clone(), w: Lk, h: Lk * 0.9, shade, center, rad: H * 0.5, originEdge: true });
       // segunda tarjeta girada sobre el eje de la rama: da volumen visto de lado (si no, las ramas son líneas finas)
       roll.setFromAxisAngle(_n.set(1, 0, 0), 1.25 + rand() * 0.3);
-      cards.push({ pos: [0, py - 0.05, 0], quat: q.clone().multiply(roll), w: L * 0.95, h: L * 0.6, shade: shade * 0.9, center, rad: H * 0.5, originEdge: true });
+      cards.push({ pos: [0, py - 0.05, 0], quat: q.clone().multiply(roll), w: Lk * 0.95, h: Lk * 0.6, shade: shade * 0.9, center, rad: H * 0.5, originEdge: true });
     }
   }
-  e.set(0, 0, 0); q.setFromEuler(e);
   for (let k = 0; k < 3; k++) { e.set(-1.2, k * 2.1, 0, 'YXZ'); q.setFromEuler(e); cards.push({ pos: [0, H - 0.5, 0], quat: q.clone(), w: 1.2, h: 1.0, shade: 1, center, rad: H * 0.5, originEdge: true }); }
-  return { trunk, foliage: foliageGeometry(cards), height: H, trunkH: H };
+  return { trunk, foliage: foliageGeometry(cards), height: H, trunkH: H, trunkR: rBase };
+}
+
+/** Arbusto bajo: solo tarjetas de follaje en media esfera aplastada. */
+function bushTemplate(seed) {
+  const rand = mulberry32(seed);
+  const cards = [], center = [0, -0.25, 0], R = [1.0, 0.62, 1.0];
+  const q = new THREE.Quaternion(), e = new THREE.Euler();
+  for (let i = 0; i < 16; i++) {
+    let x, y, z;
+    do { x = rand() * 2 - 1; y = rand(); z = rand() * 2 - 1; } while (x * x + y * y + z * z > 1);
+    e.set((rand() - 0.5) * 2.0, rand() * 6.28, (rand() - 0.5) * 2.0);
+    q.setFromEuler(e);
+    const s = 0.9 + rand() * 0.7;
+    cards.push({ pos: [x * R[0], 0.15 + y * R[1], z * R[2]], quat: q.clone(), w: s, h: s, shade: 0.85 + rand() * 0.3, center, rad: 1.2 });
+  }
+  return foliageGeometry(cards);
+}
+
+/** Tronco caído: cilindro a lo largo de X (largo 1, diámetro 1) con los extremos algo irregulares. */
+function logGeometry() {
+  const g = new THREE.CylinderGeometry(0.5, 0.44, 1, 8, 1, false);
+  g.rotateZ(Math.PI / 2);
+  scaleUV(g, 1.5, 3);
+  return g;
 }
 
 function impostorGeometry(u0, u1, w, h) {
@@ -159,24 +206,31 @@ export function updateVegetation(elapsed, windStrength) { swayUniforms.uTime.val
 
 export function createVegetation(W, preset) {
   const { hf, mats: M, physics } = W;
-  patchSway([M.leafA, M.leafB, M.pine, M.impostor], M.impostor);
+  patchSway([M.leafA, M.leafB, M.leafBirch, M.pine, M.impostor], M.impostor);
   const rand = mulberry32(4242);
   const treeCount = preset.treeCount || 220;
-  const scene = W.scene;
   const created = { meshes: [], ids: [] };
 
+  // Especies (plantillas). kind: pine | dec | oak | birch. space: separación mínima con otros árboles.
   const templates = [
-    { t: deciduousTemplate(11), leaf: M.leafA, kind: 'dec' }, { t: deciduousTemplate(12), leaf: M.leafB, kind: 'dec' },
-    { t: pineTemplate(13), leaf: M.pine, kind: 'pine' }, { t: pineTemplate(14), leaf: M.pine, kind: 'pine' },
+    { t: deciduousTemplate(11), leaf: M.leafA, bark: M.bark, kind: 'dec', space: 3.6 },
+    { t: deciduousTemplate(12), leaf: M.leafB, bark: M.bark, kind: 'dec', space: 3.6 },
+    { t: pineTemplate(13), leaf: M.pine, bark: M.bark, kind: 'pine', space: 3.2 },
+    { t: pineTemplate(14), leaf: M.pine, bark: M.bark, kind: 'pine', space: 3.2 },
+    { t: pineTemplate(15, { H: [12, 14.5], y0: 4.6, L: 2.6, whorls: 12, rBase: 0.34 }), leaf: M.pine, bark: M.bark, kind: 'pineTall', space: 3.6 },
+    { t: pineTemplate(16, { H: [4.2, 5.6], y0: 0.45, L: 1.9, whorls: 8, rBase: 0.14 }), leaf: M.pine, bark: M.bark, kind: 'pineYoung', space: 2.4 },
+    { t: oakTemplate(17), leaf: M.leafA, bark: M.bark, kind: 'oak', space: 5.2 },
+    { t: birchTemplate(18), leaf: M.leafBirch, bark: M.birchBark, kind: 'birch', space: 2.6 },
   ];
-  const trunkBatches = templates.map((tp, i) => new Batch(tp.t.trunk, M.bark, { name: 'treeTrunks' + i }));
+  const T = Object.fromEntries(templates.map((tp, i) => [tp.kind + (tp.kind === 'dec' || tp.kind === 'pine' ? i % 2 : ''), i]));
+  const trunkBatches = templates.map((tp, i) => new Batch(tp.t.trunk, tp.bark, { name: 'treeTrunks' + i }));
   const leafBatches = templates.map((tp, i) => new Batch(tp.t.foliage, tp.leaf, { name: 'treeLeaves' + i }));
 
   // ── reglas de colocación ──
   const hash = new Map();
   const near = (x, z, r) => {
-    const cx = Math.floor(x / 4), cz = Math.floor(z / 4);
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const cx = Math.floor(x / 4), cz = Math.floor(z / 4), k = Math.ceil(r / 4);
+    for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) {
       const l = hash.get((cx + i) * 4096 + (cz + j));
       if (l) for (const p of l) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < r * r) return true;
     }
@@ -191,31 +245,97 @@ export function createVegetation(W, preset) {
     if (physics.queryBox(box, []).length) return true;
     const sp = hf.splatAt(x, z);
     if (sp && (sp.asphalt > 0.04 || sp.dirt > 0.08 || sp.mud > 0.3 || sp.plowed > 0.25 || sp.wheat > 0.35 || sp.trodden > 0.3)) return true;
+    if (hf.waterDepthAt(x, z) > 0) return true;
     return false;
   };
 
+  // ── Troncos caídos (antes que los árboles y con su propia semilla: igual en todas las calidades,
+  //    porque tienen colisión y en multijugador todos deben ver lo mismo) ──
+  const lrand = mulberry32(5151);
+  const logBatch = new Batch(logGeometry(), M.bark, { name: 'decoLogs' });
+  let nLogs = 0, lt = 0;
+  while (nLogs < 26 && lt++ < 4000) {
+    const x = (lrand() * 2 - 1) * 196, z = (lrand() * 2 - 1) * 196;
+    const len = 3 + lrand() * 4, diam = 0.32 + lrand() * 0.26;
+    const axisX = lrand() < 0.5, yaw = (axisX ? 0 : Math.PI / 2) + (lrand() - 0.5) * 0.24;
+    const tint = new THREE.Color().setHSL(0.08 + lrand() * 0.05, 0.12 + lrand() * 0.1, 0.32 + lrand() * 0.12).getHex();
+    if (hf.forestMask(x, z) < 0.45 || trailMask(x, z) > 0.05) continue;
+    const dx = Math.cos(yaw) * len / 2, dz = -Math.sin(yaw) * len / 2;
+    const h1 = hf.getHeight(x - dx, z - dz), h2 = hf.getHeight(x + dx, z + dz), h0 = hf.getHeight(x, z);
+    if (Math.abs(h2 - h1) > 0.6 || hf.slopeAt(x, z) > 0.2) continue;
+    const hw = axisX ? len / 2 + 0.4 : 0.6, hd = axisX ? 0.6 : len / 2 + 0.4;
+    if (blocked(x, z, 0.8) || blocked(x - dx, z - dz, 0.6) || blocked(x + dx, z + dz, 0.6)) continue;
+    if (!W.free(x, z, Math.max(hw, hd))) continue;
+    const y = Math.min(h0, (h1 + h2) / 2) - diam * 0.22;
+    const roll = Math.atan2(h2 - h1, len);
+    logBatch.add({
+      x, y: y + diam / 2, z, sx: len, sy: diam, sz: diam, yaw, roll, color: tint,
+      collider: { size: [len, diam + Math.abs(h2 - h1), diam], cy: 0, material: 'wood', destructible: false, cover: diam > 0.5 ? 'low' : undefined },
+    });
+    mark(x - dx * 0.5, z - dz * 0.5); mark(x + dx * 0.5, z + dz * 0.5); mark(x, z);
+    nLogs++;
+  }
+
+  // ── Árboles: bosque mixto ──
   let placed = 0, tries = 0;
   const target = treeCount;
   while (placed < target && tries++ < target * 80) {
     const x = (rand() * 2 - 1) * 218, z = (rand() * 2 - 1) * 218;
     const f = hf.forestMask(x, z);
-    if (rand() > f * 0.95 + 0.012) continue;
+    const r0 = rand(), r1 = rand(), r2 = rand(), r3 = rand();
+    if (r0 > f * 0.95 + 0.012) continue;
     if (hf.slopeAt(x, z) > 0.28) continue;
-    if (near(x, z, 3.4)) continue;
+    // especie: pinos en las zonas altas y el anillo exterior; abedules en los bordes de claros y senderos;
+    // robles y caducifolios en el resto
+    const zone = hf.n7(x / 150 + 3, z / 150);
+    const ring = Math.abs(x) > 150 || Math.abs(z) > 185;
+    const open = trailDist(x, z) < 11 || clearingMask(x, z, 10) > 0.2 || f < 0.35;
+    const pPine = Math.min(0.85, Math.max(0.12, 0.34 + zone * 0.55 + (ring ? 0.16 : 0) - (open ? 0.18 : 0)));
+    let vi;
+    if (r1 < pPine) vi = r2 < 0.3 ? T.pineTall : r2 < 0.78 ? (r3 < 0.5 ? T.pine0 : T.pine1) : T.pineYoung;
+    else {
+      const pb = 0.26 + (open ? 0.34 : 0);
+      vi = r2 < pb ? T.birch : r2 < pb + 0.24 ? T.oak : (r3 < 0.5 ? T.dec0 : T.dec1);
+    }
+    const tp = templates[vi];
+    if (near(x, z, tp.space)) continue;
     if (blocked(x, z, 1.6)) continue;
-    const pine = hf.n7(x / 150 + 3, z / 150) + rand() * 0.5 > 0.25 || Math.abs(x) > 150;
-    const vi = pine ? 2 + (rand() < 0.5 ? 0 : 1) : (rand() < 0.5 ? 0 : 1);
-    const sc = 0.8 + rand() * 0.55;
+    const young = tp.kind === 'pineYoung';
+    const sc = young ? 0.7 + rand() * 0.55 : tp.kind === 'oak' ? 0.85 + rand() * 0.4 : 0.78 + rand() * 0.52;
     const y = hf.getHeight(x, z) - 0.15;
-    const tint = new THREE.Color().setHSL(0.24 + rand() * 0.06, 0.2 + rand() * 0.2, 0.62 + rand() * 0.3).getHex();
+    const tint = tp.kind === 'birch'
+      ? new THREE.Color().setHSL(0.2 + rand() * 0.06, 0.25 + rand() * 0.2, 0.7 + rand() * 0.25).getHex()
+      : new THREE.Color().setHSL(0.24 + rand() * 0.06, 0.2 + rand() * 0.2, 0.62 + rand() * 0.3).getHex();
     const yaw = rand() * 6.28;
-    trunkBatches[vi].add({ x, y, z, sx: sc, sy: sc, sz: sc, yaw, collider: { size: [0.5 * sc, templates[vi].t.trunkH * sc, 0.5 * sc], cy: templates[vi].t.trunkH * sc / 2, material: 'wood', destructible: false, cover: 'high' } });
+    const tw = Math.max(0.3, tp.t.trunkR * 1.7 * sc);
+    const th = tp.t.trunkH * sc;
+    trunkBatches[vi].add({ x, y, z, sx: sc, sy: sc, sz: sc, yaw, collider: { size: [tw, th, tw], cy: th / 2, material: 'wood', destructible: false, cover: tw > 0.35 ? 'high' : undefined } });
     leafBatches[vi].add({ x, y, z, sx: sc, sy: sc, sz: sc, yaw, color: tint });
     mark(x, z); placed++;
   }
-  for (const b of [...trunkBatches, ...leafBatches]) {
+
+  // ── Arbustos bajos (sin colisión; más en los bordes del bosque) ──
+  const brand = mulberry32(6262);
+  const bushTpl = [bushTemplate(21), bushTemplate(22)];
+  // sin sombra propia: son bajos y muchos (la sombra de los árboles ya oscurece el sotobosque)
+  const bushBatches = [new Batch(bushTpl[0], M.leafA, { name: 'decoBushes0', castShadow: false }), new Batch(bushTpl[1], M.leafB, { name: 'decoBushes1', castShadow: false })];
+  const wantBush = Math.round(treeCount * 1.1);
+  let nb = 0, bt = 0;
+  while (nb < wantBush && bt++ < wantBush * 60) {
+    const x = (brand() * 2 - 1) * 214, z = (brand() * 2 - 1) * 214;
+    const f = hf.forestMask(x, z);
+    const w = f * (1 - f) * 2.8 + f * 0.25 + clearingMask(x, z, 6) * (1 - clearingMask(x, z, -3)) * 0.8;
+    if (brand() > w) continue;
+    if (trailMask(x, z) > 0.2 || hf.slopeAt(x, z) > 0.3) continue;
+    if (near(x, z, 1.4) || blocked(x, z, 0.9)) continue;
+    const s = 0.55 + brand() * 0.75;
+    const tint = new THREE.Color().setHSL(0.22 + brand() * 0.07, 0.25 + brand() * 0.2, 0.68 + brand() * 0.25).getHex();
+    bushBatches[nb % 2].add({ x, y: hf.getHeight(x, z) - 0.1, z, sx: s * (0.9 + brand() * 0.4), sy: s, sz: s * (0.9 + brand() * 0.4), yaw: brand() * 6.28, color: tint });
+    nb++;
+  }
+
+  for (const b of [logBatch, ...trunkBatches, ...leafBatches, ...bushBatches]) {
     const before = W.colliders.length;
-    const coverBefore = W.cover.length;
     const mesh = b.build(W);
     if (mesh) created.meshes.push(mesh);
     for (let i = before; i < W.colliders.length; i++) created.ids.push(W.colliders[i]);
@@ -229,7 +349,7 @@ export function createVegetation(W, preset) {
   const bb = new Batch(impGeoB, M.impostor, { name: 'farBroadleaf', castShadow: false, receiveShadow: false });
   const putImp = (x, z, s) => {
     const y = hf.getHeight(x, z) - 0.3;
-    const pine = hf.n7(x / 150 + 3, z / 150) + rand() * 0.6 > 0.2 || Math.abs(x) > 150;
+    const pine = hf.n7(x / 150 + 3, z / 150) + rand() * 0.6 > 0.05;
     const tone = new THREE.Color().setHSL(0.25 + rand() * 0.05, 0.25, 0.4 + rand() * 0.35).getHex();
     (pine ? bc : bb).add({ x, y, z, sx: s, sy: s * (0.9 + rand() * 0.3), sz: s, yaw: rand() * 3.14, color: tone });
   };
