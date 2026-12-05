@@ -7,7 +7,7 @@ const STEP_KIND = {
   grass: 'grass', dirt: 'dirt', mud: 'mud', sand: 'sand', sandbag: 'dirt', flesh: 'dirt',
   rock: 'gravel', gravel: 'gravel',
   asphalt: 'concrete', concrete: 'concrete', brick: 'concrete',
-  wood: 'wood', metal: 'metal',
+  wood: 'wood', metal: 'metal', water: 'water',
 };
 
 export function stepKind(surface) { return STEP_KIND[surface] || 'dirt'; }
@@ -60,6 +60,13 @@ export function step(b, t, out, p) {
       b.ring(o, t, rnd(380, 480) * pf, [1, 2.33, 4.12, 6.1], { peak: 0.18 * L, d: rnd(0.18, 0.3) });
       b.burst(o, 'white', toe, { type: 'bandpass', freq: 2600 * pf, Q: 3, a: 0.0004, peak: 0.2 * L, d: 0.02 });
       break;
+    case 'water': {
+      // Chapoteo: golpe grave, salpicadura brillante y gotas
+      b.burst(o, 'pink', t, { type: 'lowpass', freq: 500, Q: 1.5, a: 0.01, peak: 0.55 * L, d: 0.16, sweepTo: 1600, sweepTime: 0.1 });
+      b.burst(o, 'white', t + 0.02, { type: 'bandpass', freq: rnd(2200, 3400), Q: 0.7, a: 0.015, peak: 0.3 * L, d: 0.22 });
+      for (let i = 0; i < 3; i++) b.tone(o, t + rnd(0.1, 0.32), { f0: rnd(700, 1200), f1: rnd(1300, 2000), glide: 0.02, peak: 0.05 * L, d: 0.03 });
+      break;
+    }
     case 'mud': {
       b.burst(o, 'pink', t, { type: 'lowpass', freq: 300, Q: 2, a: 0.02, peak: 0.6 * L, d: 0.18, sweepTo: 1200, sweepTime: 0.08 });
       b.tone(o, t + 0.06, { f0: 220 * pf, f1: 90, glide: 0.08, peak: 0.12 * L, d: 0.09 });

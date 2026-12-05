@@ -422,6 +422,9 @@ export default class PlayerSystem {
     if (this.isADS) maxSpeed *= T.adsSpeedMul;
     if (this._stanceProne && this._stanceTimer > 0) maxSpeed *= 0.25;
     if (this.isExhausted && !this.isSprinting) maxSpeed *= 0.92;
+    // Vadear el arroyo: el agua frena (hasta la mitad a ~1 m de profundidad)
+    const wd = this.ctx.systems.world?.waterDepthAt?.(e.position.x, e.position.z) || 0;
+    if (wd > 0.05) maxSpeed *= 1 - 0.5 * Math.min(1, wd);
 
     _fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     _right.set(-_fwd.z, 0, _fwd.x);
@@ -650,6 +653,7 @@ export default class PlayerSystem {
       }
       if (best) return best.material || 'concrete';
     }
+    if ((this.ctx.systems.world?.waterDepthAt?.(p.x, p.z) || 0) > 0.06) return 'water';
     return physics.getSurfaceAt(p.x, p.z) || 'dirt';
   }
 

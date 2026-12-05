@@ -507,7 +507,10 @@ export class Vehicles {
 
     // Velocidad (orugas dañadas: tope a media velocidad)
     const crippled = T.armored && v.hp / T.hp < CRIPPLED_AT;
-    const vmax = crippled ? T.maxSpeed * 0.5 : T.maxSpeed;
+    // El agua del arroyo frena (el jeep mucho más que el tanque)
+    const wd = this.ctx.systems.world?.waterDepthAt?.(v.pos.x, v.pos.z) || 0;
+    const wet = wd > 0.05 ? 1 - Math.min(1, wd) * (T.armored ? 0.35 : 0.65) : 1;
+    const vmax = (crippled ? T.maxSpeed * 0.5 : T.maxSpeed) * wet;
     let sp = v.speed;
     if (thr > 0) sp += (sp < 0 ? T.brake : T.accel * (1 - Math.max(0, sp) / vmax * 0.55)) * dt;
     else if (thr < 0) sp -= (sp > 0 ? T.brake : T.accel * 0.7) * dt;
