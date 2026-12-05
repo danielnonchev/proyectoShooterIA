@@ -18,6 +18,7 @@ export const F = {
 export const D = {
   CONCRETE0: 0, CONCRETE1: 1, BRICK: 2, METAL: 3, WOOD: 4, DIRT: 5, BLOOD0: 6, BLOOD1: 7,
   ROCK: 8, SANDBAG: 9, SCORCH: 10, GLASS: 11,
+  PLASTER: 12, EARTH: 13, STONE: 14, SCRATCH: 15,
 };
 
 function smoothstep(a, b, x) {
@@ -337,6 +338,64 @@ export function createDecalAtlas(cellSize = 128) {
     const star = Math.pow(Math.abs(Math.cos(a * 4)), 30) * (1 - r);
     if (r < 0.1) { o[0] = 10; o[1] = 10; o[2] = 10; o[3] = 1; return; }
     o[0] = o[1] = o[2] = 220; o[3] = Math.min(1, star * 1.5 + (r < 0.3 ? 0.4 : 0));
+  });
+
+  // Yeso: halo de polvo blanco, cráter claro donde saltó el revoque y agujero oscuro con grietas finas
+  {
+    const cracks = [];
+    for (let i = 0, n = 5 + Math.floor(rand() * 3); i < n; i++) cracks.push(rand() * Math.PI * 2);
+    fill(D.PLASTER, (u, v, o) => {
+      const r = Math.sqrt(u * u + v * v), a = Math.atan2(v, u);
+      const n = fbm2(noise2D, u * 4 + 120, v * 4 - 40, 4);
+      const holeR = 0.1 + n * 0.025, craterR = 0.34 + n * 0.14;
+      if (r < holeR) { o[0] = 26; o[1] = 22; o[2] = 19; o[3] = 1; return; }
+      if (r < craterR) {
+        const k = (r - holeR) / (craterR - holeR), s = 0.78 + 0.22 * k + n * 0.15;
+        o[0] = 190 * s; o[1] = 152 * s; o[2] = 128 * s; o[3] = 0.95 * (1 - smoothstep(0.8, 1.0, k)); // ladrillo asomando bajo el revoque
+        return;
+      }
+      let crack = 0;
+      for (const ca of cracks) {
+        let da = Math.abs(a - ca); if (da > Math.PI) da = Math.PI * 2 - da;
+        if (r < 0.8 && da < 0.035 * (1 - r) + Math.abs(noise2D(r * 9 + ca, 3)) * 0.02) crack = Math.max(crack, (1 - r) * 0.8);
+      }
+      if (crack > 0) { o[0] = 70; o[1] = 64; o[2] = 58; o[3] = crack * 0.6; return; }
+      // halo de polvo blanco
+      const halo = smoothstep(0.98, 0.36, r + n * 0.25);
+      o[0] = 238; o[1] = 232; o[2] = 218; o[3] = halo * 0.32;
+    });
+  }
+
+  // Tierra: agujerito, cráter blando y anillo de polvo claro levantado
+  fill(D.EARTH, (u, v, o) => {
+    const r = Math.sqrt(u * u + v * v);
+    const n = fbm2(noise2D, u * 5 + 210, v * 5 + 15, 4);
+    if (r < 0.1 + n * 0.02) { o[0] = 18; o[1] = 13; o[2] = 9; o[3] = 1; return; }
+    if (r < 0.36 + n * 0.1) { const k = (r - 0.1) / 0.3; o[0] = 44 + k * 20; o[1] = 33 + k * 16; o[2] = 22 + k * 10; o[3] = 0.9 * (1 - smoothstep(0.6, 1.0, k)); return; }
+    const ring = Math.exp(-Math.pow((r - 0.62 - n * 0.06) / 0.16, 2));
+    o[0] = 126; o[1] = 106; o[2] = 80; o[3] = ring * 0.4 * (0.6 + 0.4 * (n + 0.5));
+  });
+
+  // Piedra: lasca blanca en el punto de impacto con rayas radiales y esquirlas
+  fill(D.STONE, (u, v, o) => {
+    const r = Math.sqrt(u * u + v * v), a = Math.atan2(v, u);
+    const n = fbm2(noise2D, u * 6 + 300, v * 6 + 40, 4);
+    if (r < 0.09) { o[0] = 22; o[1] = 21; o[2] = 20; o[3] = 1; return; }
+    const jag = 0.3 + 0.12 * Math.abs(noise2D(a * 3.1, 4.4)) + n * 0.1;
+    if (r < jag) { const s = 0.85 + n * 0.3 - (r / jag) * 0.15; o[0] = 214 * s; o[1] = 211 * s; o[2] = 202 * s; o[3] = 0.95 * (1 - smoothstep(0.75, 1.0, r / jag)); return; }
+    const ray = Math.pow(Math.abs(Math.cos(a * 5 + n * 3)), 22) * (1 - r);
+    if (r < 0.85 && ray > 0.06) { o[0] = 196; o[1] = 192; o[2] = 184; o[3] = Math.min(0.8, ray * 1.1); return; }
+    o[3] = 0;
+  });
+
+  // Rozadura de rebote: surco alargado de metal desnudo (se orienta con la bala)
+  fill(D.SCRATCH, (u, v, o) => {
+    const wob = noise2D(u * 5 + 77, 1.7) * 0.05;
+    const w = 0.07 * (1 - Math.abs(u) * 0.75) + 0.012;
+    const d = Math.abs(v - wob);
+    if (Math.abs(u) > 0.92 || d > w * 2.4) { o[3] = 0; return; }
+    if (d < w) { const s = 198 + noise2D(u * 14, 3) * 36; o[0] = s; o[1] = s * 0.98; o[2] = s * 0.95; o[3] = 0.92 * smoothstep(0.92, 0.55, Math.abs(u)); return; }
+    o[0] = 24; o[1] = 22; o[2] = 20; o[3] = 0.5 * (1 - (d - w) / (w * 1.4)) * smoothstep(0.92, 0.5, Math.abs(u));
   });
 
   g.putImageData(img, 0, 0);
