@@ -17,7 +17,8 @@ const _sc = new THREE.Vector3();
 const _z = new THREE.Vector3(0, 0, 1);
 const _ign = [];
 let _skip = null;
-const _opts = { ignore: _ign, filter: (c) => c !== _skip };
+let _skipId = 0;               // colisionador que la bala ignora (el vehículo desde el que se dispara)
+const _opts = { ignore: _ign, filter: (c) => c !== _skip && (!_skipId || c.id !== _skipId) };
 
 const DEFAULT_FALLOFF = { start: 60, end: 350, min: 0.5 };
 const FLYBY_DIST = 3.2;
@@ -88,6 +89,7 @@ export class Ballistics {
     b.gravity = p.gravity !== false; b.tracer = p.tracer !== false;
     b.flyby = false; b.pen = false; b.falloff = p.falloff || DEFAULT_FALLOFF;
     b.isPlayer = !!(b.owner && b.owner.isPlayer);
+    b.skipId = p.skipCollider || 0;
     if (p.muzzlePosition) b.vis.subVectors(p.muzzlePosition, p.origin); else b.vis.set(0, 0, 0);
     this.activeCount++;
     return b;
@@ -118,6 +120,7 @@ export class Ballistics {
       _ign.length = 0;
       if (b.owner) _ign.push(b.owner);
       _skip = null;
+      _skipId = b.skipId || 0;
       let dead = false;
 
       for (let attempt = 0; attempt < 5 && remaining > 1e-4; attempt++) {

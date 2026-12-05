@@ -60,5 +60,24 @@ WEAPONS.push({
   hip: [0.125, -0.14, -0.34], flash: 1.15, casing: 1.0, shake: 0.06, tracerEvery: 2,
 });
 
-export const WEAPON_INDEX = Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
+// Ingeniero: lanzacohetes y soplete de reparación (al final, por la misma razón).
+WEAPONS.push({
+  id: 'lc90', name: 'Lanzacohetes LC-90', build: 'lc90', slot: 3, kind: 'launcher', scale: 1,
+  damage: 0, rpm: 40, modes: ['single'], mag: 1, reserve: 3, chamber: false,
+  spread: { hip: 0.03, ads: 0.003, move: 0.0025, shot: 0, max: 0, decay: 0.05 },
+  recoil: { pitch: 0.045, yaw: 0.01, ads: 0.8 },
+  reload: { tac: 4.4, empty: 4.4 }, zoom: 1.5, scope: false, adsTime: 0.32, adsDepth: 0.17,
+  hip: [0.15, -0.165, -0.26], flash: 2.2, casing: 0, shake: 0.4,
+  // Cohete: lento y con caída. `vehicle` es el daño base a blindados (luego cuenta el blindaje por zonas);
+  // `damage` es el daño radial a la infantería.
+  rocket: { speed: 58, gravity: 3.2, life: 6, damage: 85, radius: 4.2, vehicle: 230 },
+});
+WEAPONS.push({
+  id: 'torch', name: 'Soplete', build: 'torch', slot: 4, kind: 'tool', scale: 1,
+  damage: 0, modes: ['repair'], mag: 0, reserve: 0, chamber: false,
+  hip: [0.12, -0.13, -0.3], adsTime: 0.15, adsDepth: 0.3,
+  repair: { rate: 55, range: 3.4, heatUp: 0.11, coolDown: 0.3 },
+});
+
+export const WEAPON_INDEX =Object.fromEntries(WEAPONS.map((w, i) => [w.id, i]));
 export const GRENADE_INDEX = WEAPONS.findIndex((w) => w.id === 'grenade');

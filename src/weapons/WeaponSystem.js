@@ -6,6 +6,7 @@ import { WEAPONS, GRENADE_INDEX, VM_FOV, START_GRENADES, WEAPON_INDEX } from './
 import { getClass, loadClass } from '../game/Classes.js';
 import { Ballistics } from './Ballistics.js';
 import { GrenadePool, CasingPool } from './Projectiles.js';
+import { RocketPool } from './Rockets.js';
 import { ViewModel } from './ViewModel.js';
 import { clamp, lerp, smooth } from './util.js';
 
@@ -48,6 +49,9 @@ export default class WeaponSystem {
     this.time = 0;
     this.adsT = 0; this.adsActive = false; this.sprintT = 0;
     this.crosshairSpread = 0.02;
+    // Soplete (Ingeniero): calor 0..1, bloqueo por sobrecalentamiento y objetivo para el HUD
+    this.torchHeat = 0; this.torchLocked = false; this.toolOn = false; this.repairTarget = null;
+    this._sparkT = 0; this._toolSndT = 0; this._toolAmmoT = 0;
     this.alive = true;
     this._unsubs = [];
     this._vs = {
@@ -62,6 +66,7 @@ export default class WeaponSystem {
     this.ballistics = new Ballistics(this.ctx);
     this.grenadePool = new GrenadePool(this.ctx);
     this.casings = new CasingPool(this.ctx);
+    this.rockets = new RocketPool(this.ctx);
     this.vm = new ViewModel(this.ctx, WEAPONS);
     if (systems.render) systems.render.viewModelFov = VM_FOV;
     this.vm.show(this.currentIdx);
@@ -74,7 +79,7 @@ export default class WeaponSystem {
       this.vm.enabled = (mode === 'playing' || mode === 'paused') && this.alive;
       if (mode !== 'playing') this._setADS(false);
     });
-    on('game:matchStart', () => { this.resetLoadout(); this.ballistics.clear(); this.grenadePool.clear(); });
+    on('game:matchStart', () => { this.resetLoadout(); this.ballistics.clear(); this.grenadePool.clear(); this.rockets.clear(); });
   }
 
   dispose() {
@@ -104,8 +109,25 @@ export default class WeaponSystem {
     return this.grenadePool.throw({ origin, velocity, owner, team, fuse, damage, remote, smoke });
   }
 
+  /**
+   * Cohete compartido (jugador, réplicas de red y, en la ola 2, la IA).
+   * p = {origin, direction, owner, team, weapon?, rocket?, replica?}. Sin replica emite 'weapon:rocket' (la red lo reenvía).
+   */
+  fireRocket(p) {
+    const def = this.defs[WEAPON_INDEX.lc90];
+    const r = this.rockets.fire({ weapon: def.name, rocket: def.rocket, ...p });
+    if (r && !p.replica) {
+      this.ctx.bus.emit('weapon:rocket', { origin: p.origin.clone(), direction: p.direction.clone(), owner: p.owner || null, team: p.team || null });
+    }
+    return r;
+  }
+
   getCurrentWeapon() {
     const c = this.defs[this.currentIdx], s = this.st[this.currentIdx];
+    if (c.kind === 'tool') {
+      return { id: c.id, name: c.name, mag: Math.round((1 - this.torchHeat) * 100), magSize: 100, reserve: 0, fireMode: 'REPARAR',
+        slot: c.slot, reloading: false, damage: 0, kind: c.kind };
+    }
     if (c.kind === 'grenade') {
       return { id: c.id, name: c.name, mag: this.grenades, magSize: this.maxGrenades, reserve: 0, fireMode: '', slot: c.slot,
         reloading: false, damage: 150, kind: c.kind };
@@ -121,6 +143,7 @@ export default class WeaponSystem {
       const s = this.st[i];
       if (!this.allowed.has(i)) return null;
       if (c.kind === 'grenade') return { id: c.id, name: c.name, slot: 3, mag: this.grenades, magSize: this.maxGrenades, reserve: 0, fireMode: '' };
+      if (c.kind === 'tool') return { id: c.id, name: c.name, slot: c.slot, mag: 0, magSize: 0, reserve: 0, fireMode: 'REPARAR' };
       return { id: c.id, name: c.name, slot: c.slot, mag: s.mag, magSize: c.mag + (c.chamber ? 1 : 0), reserve: s.reserve, fireMode: c.modes[s.modeIdx] };
     });
     return { weapons: weapons.filter(Boolean), grenades: this.grenades, maxGrenades: this.maxGrenades, current: this.currentIdx };
@@ -134,6 +157,7 @@ export default class WeaponSystem {
     this.grenades = this.cls.grenades;
     this.maxGrenades = this.cls.maxGrenades;
     this.reloading = false; this.burstLeft = 0; this.heat = 0; this.runShots = 0;
+    this.torchHeat = 0; this.torchLocked = false; this.toolOn = false; this.repairTarget = null;
     this.phase = 'ready'; this.pending = -1; this.quickThrow = false;
     const first = this.slots[1][0];
     this.currentIdx = first; this.lastFirearm = first;
@@ -152,9 +176,13 @@ export default class WeaponSystem {
   _applyClassSlots() {
     const prim = WEAPON_INDEX[this.cls.primary] ?? 0;
     const pistol = WEAPON_INDEX.p9 ?? 3;
-    this.slots = { 1: [prim], 2: [pistol], 3: [GRENADE_INDEX], 4: [GRENADE_INDEX] };
-    this.allowed = new Set([prim, pistol, GRENADE_INDEX]);
-    this.lastInSlot = { 1: prim, 2: pistol, 3: GRENADE_INDEX, 4: GRENADE_INDEX };
+    // Ingeniero: lanzacohetes en la 3 y soplete en la 4 (la granada sigue en G y en la rueda)
+    const launcher = this.cls.launcher ? WEAPON_INDEX[this.cls.launcher] : undefined;
+    const tool = this.cls.tool ? WEAPON_INDEX[this.cls.tool] : undefined;
+    const s3 = launcher ?? GRENADE_INDEX, s4 = tool ?? GRENADE_INDEX;
+    this.slots = { 1: [prim], 2: [pistol], 3: [s3], 4: [s4] };
+    this.allowed = new Set([prim, pistol, GRENADE_INDEX, s3, s4]);
+    this.lastInSlot = { 1: prim, 2: pistol, 3: s3, 4: s4 };
   }
 
   /**
@@ -165,7 +193,9 @@ export default class WeaponSystem {
     let got = false;
     for (const i of this.allowed) {
       const c = this.defs[i];
-      if (c.kind === 'grenade') continue;
+      if (c.kind === 'grenade' || c.kind === 'tool') continue;
+      // Los cohetes se reponen despacio: uno en cada entrega "grande" (la misma que da granada)
+      if (c.kind === 'launcher' && !grenade) continue;
       const s = this.st[i];
       const max = c.reserve + c.mag;
       if (s.reserve < max) { s.reserve = Math.min(max, s.reserve + Math.ceil(c.mag * fraction)); got = true; }
@@ -236,6 +266,9 @@ export default class WeaponSystem {
         this._triggerUpdate(dt, player, pe);
         this._throwUpdate(dt, player, pe);
       }
+      if (cfg.kind === 'tool') this._toolUpdate(dt, player, pe, canAct);
+      else if (this.toolOn || this.repairTarget) { this.toolOn = false; this.repairTarget = null; }
+      if (cfg.kind === 'launcher') this._launcherAutoReload(cfg, st);
       if (this.casingT > 0) {
         this.casingT -= dt;
         if (this.casingT <= 0) this._ejectCasing(pe);
@@ -245,6 +278,7 @@ export default class WeaponSystem {
     // Dispersión y calor
     this.heat = Math.max(0, this.heat - dt * (cfg.spread ? cfg.spread.max * 1.6 : 0));
     if (this.time - this.lastShotAt > 0.28) this.runShots = 0;
+    if (cfg.kind !== 'tool' || !this.toolOn) this._coolTorch(dt);
     this.crosshairSpread = cfg.spread ? this._spread(player, pe) : 0.02;
 
     // Viewmodel
@@ -260,12 +294,72 @@ export default class WeaponSystem {
     vs.yaw = player.yaw || 0; vs.pitch = player.pitch || 0;
     vs.slideOpen = cfg.kind !== 'grenade' && st.mag <= 0 && !(this.reloading && this.reloadApplied);
     vs.hide = !!cfg.scope && this.adsT > 0.82;
+    vs.loaded = cfg.kind === 'launcher' && st.mag > 0;
+    vs.toolOn = this.toolOn;
     this.vm.update(dt, vs);
 
     // Proyectiles (también con el jugador muerto)
     this.ballistics.update(dt);
     this.grenadePool.update(dt);
+    this.rockets.update(dt);
     this.casings.update(dt);
+  }
+
+  // ───────────────────────── Lanzacohetes y soplete (Ingeniero) ─────────────────────────
+  /** Tras disparar, recarga sola en cuanto pasa el retroceso (si quedan cohetes). */
+  _launcherAutoReload(c, s) {
+    if (s.mag > 0 || s.reserve <= 0 || this.reloading || this.phase !== 'ready') return;
+    if (this.time - this.lastShotAt < 0.7) return;
+    if (this.ctx.state.mode !== 'playing' || this.ctx.state.weaponsLocked) return;
+    this._startReload();
+  }
+
+  _coolTorch(dt) {
+    if (this.torchHeat <= 0) return;
+    const R = this.defs[WEAPON_INDEX.torch].repair;
+    this.torchHeat = Math.max(0, this.torchHeat - R.coolDown * dt);
+    if (this.torchLocked && this.torchHeat < 0.3) this.torchLocked = false;
+  }
+
+  /** Soplete: mantener el gatillo repara el vehículo amigo al que se apunta (cerca). */
+  _toolUpdate(dt, player, pe, canAct) {
+    const c = this.defs[this.currentIdx];
+    const R = c.repair;
+    const { input, physics, systems } = this.ctx;
+    const veh = systems.game?.vehicles;
+    const ray = player.getAimRay();
+    const hit = canAct ? physics.raycast(ray.origin, ray.direction, R.range, { entities: false }) : null;
+    let v = null;
+    const vid = hit?.collider?.userData?.vehicle;
+    if (vid && veh) {
+      const x = veh.byId.get(vid);
+      if (x && x.alive && veh.isFriendly(x, pe.team)) v = x;
+    }
+    this.repairTarget = v;
+    const want = canAct && input.mouseDown(0) && this.phase === 'ready' && !player.isSprinting && !this.torchLocked;
+    this.toolOn = !!want;
+    if (want) {
+      this.torchHeat = Math.min(1, this.torchHeat + R.heatUp * dt);
+      if (this.torchHeat >= 1) { this.torchLocked = true; this.toolOn = false; this.ctx.bus.emit('weapon:dryfire', { weapon: c.name }); }
+      const repairing = v && v.hp < v.T.hp;
+      if (repairing) veh.repair(v, R.rate * dt, pe);
+      // Chispas y chisporroteo donde toca la llama
+      if (hit && this.toolOn) {
+        this._sparkT -= dt;
+        if (this._sparkT <= 0) {
+          this._sparkT = repairing ? 0.08 : 0.16;
+          try { systems.effects?.spawnImpact?.(hit.point, hit.normal, 'metal', ray.direction); } catch { /* */ }
+        }
+        this._toolSndT -= dt;
+        if (this._toolSndT <= 0) {
+          this._toolSndT = 0.13 + Math.random() * 0.08;
+          systems.audio?.play?.('impact', { position: hit.point, surface: 'metal', volume: 0.28, pitch: 1.4 + Math.random() * 0.3 });
+        }
+      }
+    }
+    // Indicador de calor en el panel de munición (4 Hz)
+    this._toolAmmoT -= dt;
+    if (this._toolAmmoT <= 0) { this._toolAmmoT = 0.25; this._emitAmmo(); }
   }
 
   // ───────────────────────── Fases (cambio de arma / lanzamiento) ─────────────────────────
@@ -344,7 +438,7 @@ export default class WeaponSystem {
   // ───────────────────────── ADS ─────────────────────────
   _adsUpdate(dt, player) {
     const c = this.defs[this.currentIdx];
-    const want = this.ctx.input.mouseDown(2) && this.phase === 'ready' && c.kind !== 'grenade'
+    const want = this.ctx.input.mouseDown(2) && this.phase === 'ready' && c.kind !== 'grenade' && c.kind !== 'tool'
       && !player.isSprinting && !(c.scope && this.reloading);
     this._setADS(!!want);
     const rate = 1 / Math.max(0.05, c.adsTime || 0.15);
@@ -373,6 +467,7 @@ export default class WeaponSystem {
       if (pressed && this.phase === 'ready' && this.grenades > 0) this._startThrow(false);
       return;
     }
+    if (c.kind === 'tool') return;
     if (pressed) this.trigBuf = 0.14;
     else this.trigBuf = Math.max(0, this.trigBuf - dt);
     const mode = c.modes[s.modeIdx];
@@ -410,6 +505,7 @@ export default class WeaponSystem {
     const spread = this._spread(player, pe);
     this.vm.muzzleWorld(_mz);
     this.shotCount++;
+    if (c.kind === 'launcher') { this._shootRocket(c, s, player, pe, ray, spread); return; }
     this.ballistics.fire({
       origin: ray.origin, direction: ray.direction, owner: pe, team: pe.team, damage: c.damage, weapon: c.name,
       speed: c.speed, spread, tracer: this.shotCount % (c.tracerEvery || 3) === 0, muzzlePosition: _mz,
@@ -435,6 +531,29 @@ export default class WeaponSystem {
     });
     this._emitAmmo();
     if (s.mag <= 0 && s.reserve > 0 && c.kind !== 'bolt') this.trigBuf = 0;
+  }
+
+  _shootRocket(c, s, player, pe, ray, spread) {
+    // Sale de la boca del tubo hacia el punto de mira (con la dispersión de la postura)
+    _dir.copy(ray.direction);
+    if (spread > 0) {
+      _dir.x += (Math.random() - 0.5) * 2 * spread; _dir.y += (Math.random() - 0.5) * 2 * spread; _dir.z += (Math.random() - 0.5) * 2 * spread;
+      _dir.normalize();
+    }
+    _p.copy(ray.origin).addScaledVector(_dir, 0.9);
+    this.fireRocket({ origin: _p.clone(), direction: _dir.clone(), owner: pe, team: pe.team });
+    s.mag--;
+    this.lastShotAt = this.time;
+    const adsS = smooth(this.adsT);
+    player.addRecoil(c.recoil.pitch * (1 + (c.recoil.ads - 1) * adsS), (Math.random() - 0.5) * 2 * c.recoil.yaw);
+    if (player.addCameraShake) player.addCameraShake(c.shake, 0.3);
+    this.vm.kick(c, adsS);
+    this.vm.flash(c.flash);
+    this.ctx.bus.emit('weapon:fire', {
+      weapon: c.name, origin: ray.origin.clone(), direction: _dir.clone(), owner: pe, team: pe.team,
+      isPlayer: true, suppressed: false, muzzlePosition: _mz.clone(), rocket: true,
+    });
+    this._emitAmmo();
   }
 
   _ejectCasing(pe) {
