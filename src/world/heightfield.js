@@ -5,6 +5,11 @@ import {
   HF_HALF, HF_N, FAR_HALF, FAR_STEP, FAR_N, ROADS, CREEK, FIELDS, TRENCHES, BASES, FLAGS,
   BRIDGE, makePolyline, toRectLocal, smoothstep, getPads, generateCraters,
 } from './layout.js';
+import { CreekPath, CREEK_REACH } from './creek.js';
+import { clearingMask, trailMask } from './forest.js';
+
+/** Mínimo suave (k en metros). */
+function smin(a, b, k) { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; }
 
 export class Heightfield {
   constructor(seed = 20250) {
@@ -23,6 +28,12 @@ export class Heightfield {
     this.splatB = new Uint8Array(HF_N * HF_N * 4); // R trigo/seco, G quemado, B suelo de bosque, A pisado/sin hierba
     this.farN = FAR_N;
     this.farHeights = new Float32Array(FAR_N * FAR_N);
+    // Nivel del agua del arroyo por texel (NaN = sin agua). Ver waterDepthAt().
+    this.waterLevel = new Float32Array(HF_N * HF_N).fill(NaN);
+    // Detalle del suelo para el shader: R distancia con signo al eje del camino de tierra (128 = eje, ±4 m),
+    // G humedad de la orilla del arroyo, B sendero forestal, A libre.
+    this.groundDetail = new Uint8Array(HF_N * HF_N * 4);
+    this.creekPath = null;
     this.maxHeight = 0;
     this.minHeight = 0;
     this.getHeight = this.getHeight.bind(this);
@@ -63,7 +74,26 @@ export class Heightfield {
     let f = smoothstep(116, 165, ax) * (0.55 + 0.45 * fbm2(this.n7, x / 60, z / 60, 2));
     f = Math.max(f, smoothstep(178, 215, d6) * 0.95);
     f = Math.max(f, smoothstep(0.32, 0.62, fbm2(this.n7, x / 95 + 11, z / 95 - 4, 3)) * 0.75);
+    // claros y senderos del bosque de los flancos (forest.js)
+    if (f > 0) f *= (1 - clearingMask(x, z, 2 * this.n5(x / 6, z / 6))) * (1 - 0.9 * trailMask(x, z));
     return Math.min(1, Math.max(0, f));
+  }
+
+  /** Distancia con signo (codificada en un byte: 128 = eje, 0/255 = ±4 m) al camino de tierra más cercano. */
+  dirtRoadSD(x, z) {
+    let best = 4, sgn = 1;
+    for (const r of this.roads) {
+      if (r.type !== 'dirt') continue;
+      for (const sg of r.line.segs) {
+        if (x < sg.minX || x > sg.maxX || z < sg.minZ || z > sg.maxZ) continue;
+        const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
+        let t = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = x - sg.ax - dx * t, qz = z - sg.az - dz * t, d = Math.sqrt(qx * qx + qz * qz);
+        if (d < best) { best = d; sgn = dx * qz - dz * qx > 0 ? 1 : -1; }
+      }
+    }
+    return Math.max(0, Math.min(255, Math.round(128 + sgn * best * 31.75)));
   }
 
   roadInfo(x, z) {
@@ -109,6 +139,7 @@ export class Heightfield {
 
     const A = this.splatA, B = this.splatB;
     const craters = this.craters;
+    const cp = (this.creekPath = this._makeCreekPath());
     let maxH = -Infinity, minH = Infinity;
     for (let iz = 0; iz < N; iz++) {
       const z = iz - half;
@@ -118,21 +149,41 @@ export class Heightfield {
         const base = this.raw(x, z);
         const road = this.roadInfo(x, z);
         const edgeFade = 1 - smoothstep(232, 250, Math.max(Math.abs(x), Math.abs(z)));
-        let padMax = 0;
+        let padMax = 0, padHard = 0;
         let h = base + this.detail(x, z) * edgeFade * (1 - road.mask * 0.85);
         // Zonas llanas
         for (const p of pads) {
           const w = this.padWeight(p, x, z);
-          if (w > 0) { h += (p.target - h) * w; if (w > padMax) padMax = w; }
+          if (w > 0) {
+            h += (p.target - h) * w;
+            if (w > padMax) padMax = w;
+            // el aplanado amplio del pueblo no corta el arroyo; los edificios, banderas y bases sí
+            if (w > padHard && !(p.kind === 'circle' && p.r > 40)) padHard = w;
+          }
         }
-        // Arroyo seco
-        const dc = this.creek.dist(x, z, 40);
-        let creekBed = 0;
-        if (dc < 12) {
-          const p = 1 - smoothstep(2.6, 9.5, dc);
-          const nb = 0.18 * this.n6(x / 4, z / 4);
-          h -= (2.4 + nb) * p * (1 - padMax);
-          creekBed = 1 - smoothstep(2.0, 4.5, dc);
+        // Arroyo con agua: cauce en U, orillas de barro y nivel continuo (ver creek.js)
+        const dc = cp.project(x, z);
+        let creekBed = 0, creekFord = 0, creekGuard = 1;
+        if (dc < CREEK_REACH) {
+          const L = cp.at(cp.level), w = cp.at(cp.halfW), dep = cp.at(cp.depth), bank = cp.at(cp.bank);
+          creekFord = cp.at(cp.ford);
+          const nb = 0.14 * this.n6(x / 3.1, z / 3.1) + 0.06 * this.n5(x / 1.3, z / 1.3);
+          let hb;
+          if (dc < w) { const u = dc / w; hb = L - dep * (1 - u * u) + nb * 0.35 * (1 - creekFord); }
+          else hb = L + (dc - w) * bank + nb * smoothstep(w, w + 2.5, dc);
+          let hc = smin(h, hb, 0.9);
+          // la orilla siempre por encima del agua (si no, el agua "se saldría" del cauce)
+          if (dc > w + 0.5) {
+            const gw = 1 - smoothstep(w + 3.5, w + 7.5, dc);
+            if (gw > 0) hc = Math.max(hc, hc + (L + 0.08 + (dc - w - 0.5) * 0.06 - hc) * gw);
+          }
+          // transición suave al terreno natural en el límite del alcance
+          hc = h + (hc - h) * (1 - smoothstep(CREEK_REACH - 4, CREEK_REACH, dc));
+          const keep = 1 - padHard;
+          h += (hc - h) * keep;
+          if (keep > 0.5 && dc < w + 3.5) this.waterLevel[idx] = L;
+          creekGuard = 1 - (1 - smoothstep(w + 1.5, w + 7, dc)) * keep; // sin cráteres dentro del cauce
+          creekBed = (1 - smoothstep(w + 0.6, w + 3.4, dc + 1.2 * this.n5(x / 2.3, z / 2.3))) * keep;
         }
         // Trincheras
         let trench = 0;
@@ -151,12 +202,19 @@ export class Heightfield {
           if (Math.abs(dx) > c.r * 2.2 || Math.abs(dz) > c.r * 2.2) continue;
           const d = Math.sqrt(dx * dx + dz * dz);
           const q = d / c.r;
-          if (q < 1) h -= c.depth * (1 - q * q);
-          h += c.depth * 0.32 * Math.exp(-((q - 1) * (q - 1)) / 0.12);
+          if (q < 1) h -= c.depth * (1 - q * q) * creekGuard;
+          h += c.depth * 0.32 * Math.exp(-((q - 1) * (q - 1)) / 0.12) * creekGuard;
           crMud = Math.max(crMud, 1 - smoothstep(0.45, 0.95, q));
           scorch = Math.max(scorch, 1 - smoothstep(0.7, 2.0, q));
         }
         H[idx] = h;
+        {
+          const D = this.groundDetail, o = idx * 4;
+          D[o] = road.dirt > 0 ? this.dirtRoadSD(x, z) : 255;
+          const L = this.waterLevel[idx];
+          D[o + 1] = L === L ? 255 * (1 - smoothstep(0.02, 0.75, h - L)) : 0;
+          D[o + 3] = 255;
+        }
         if (h > maxH) maxH = h;
         if (h < minH) minH = h;
 
@@ -184,10 +242,16 @@ export class Heightfield {
           trodden = Math.max(trodden, 0.6 * (1 - smoothstep(4, 11, d)));
         }
         dirt = Math.max(dirt, trench);
+        // senderos del bosque: tierra pisada con hojarasca (sin rodadas)
+        const trail = trailMask(x, z);
+        if (trail > 0) dirt = Math.max(dirt, trail * 0.62);
         if (Math.abs(x - BRIDGE.x) < BRIDGE.w && z > BRIDGE.z0 - 2 && z < BRIDGE.z1 + 2) dirt = Math.max(dirt, 0.5);
+        // en el cauce no hay camino (salvo en los vados, donde se ve bajo el agua)
+        const wetCut = creekBed * (1 - creekFord);
+        dirt *= 1 - wetCut; asphalt *= 1 - wetCut * 0.7;
         const roadCut = 1 - Math.max(asphalt, dirt * 0.9);
         plowed *= roadCut; wheat *= roadCut * (1 - trench);
-        const forest = this.forestMask(x, z) * (1 - plowed) * (1 - wheat) * roadCut * (1 - padMax * 0.8);
+        const forest = this.forestMask(x, z) * (1 - plowed) * (1 - wheat) * roadCut * (1 - padMax * 0.8) * (1 - creekBed);
         const edge = ix === 0 || iz === 0 || ix === N - 1 || iz === N - 1 ? 0 : 1;
         const o = idx * 4;
         A[o] = 255 * asphalt * edge; A[o + 1] = 255 * dirt * edge; A[o + 2] = 255 * mud * edge; A[o + 3] = 255 * plowed * edge;
@@ -213,6 +277,42 @@ export class Heightfield {
     this.minHeight = minH;
     this.playMaxHeight = maxH;
     return this;
+  }
+
+  _makeCreekPath() {
+    const bx = BRIDGE.x, bz = (BRIDGE.z0 + BRIDGE.z1) / 2;
+    const underBridge = (x, z) => Math.abs(x - bx) < BRIDGE.w + 4 && z > BRIDGE.z0 - 4 && z < BRIDGE.z1 + 4;
+    return new CreekPath(CREEK, {
+      // terreno natural con las zonas llanas aplicadas (el pueblo aplana el valle)
+      ground: (x, z) => {
+        let h = this.raw(x, z);
+        for (const p of this.pads) { const w = this.padWeight(p, x, z); if (w > 0) h += (p.target - h) * w; }
+        return h;
+      },
+      // vados donde una carretera cruza el cauce (bajo el puente no: allí hay poza)
+      fordAt: (x, z) => (underBridge(x, z) ? 0 : Math.max(smoothstep(0.15, 0.6, this.roadInfo(x, z).mask), trailMask(x, z))),
+      straightAt: (x, z) => Math.exp(-((x - bx) ** 2 + (z - bz) ** 2) / (16 * 16)),
+      pools: [
+        { x: bx, z: -90, r: 9, depth: 0.6, width: 1.4 },     // poza bajo el puente
+        { x: -60, z: -57, r: 15, depth: 0.25, width: 4.2 },   // remanso en la hondonada
+      ],
+    });
+  }
+
+  /** Profundidad del agua (m) en (x,z); 0 si está seco. */
+  waterDepthAt(x, z) {
+    const ix = Math.round(x + HF_HALF), iz = Math.round(z + HF_HALF);
+    if (ix < 0 || iz < 0 || ix >= HF_N || iz >= HF_N) return 0;
+    const L = this.waterLevel[iz * HF_N + ix];
+    if (L !== L) return 0; // NaN: fuera del cauce
+    const d = L - this.getHeight(x, z);
+    return d > 0 ? d : 0;
+  }
+
+  /** Altura de la superficie del agua en (x,z), o null si allí no hay agua. */
+  waterSurfaceAt(x, z) {
+    if (!(this.waterDepthAt(x, z) > 0)) return null;
+    return this.waterLevel[Math.round(z + HF_HALF) * HF_N + Math.round(x + HF_HALF)];
   }
 
   // ───────────── Consultas rápidas ─────────────
