@@ -86,6 +86,10 @@ export const BUILDINGS = [
   { x: -86, z: 118, w: 8, d: 6, floors: 1, style: 'brick', roof: 'gable', doors: ['e', 's'], ruin: 0.4 },
   { x: 112, z: -54, w: 8, d: 7, floors: 2, style: 'brick', roof: 'gable', doors: ['w'], ruin: 0.4 },
   { x: -76, z: -110, w: 8, d: 6, floors: 1, style: 'concrete', roof: 'flat', doors: ['e', 'n'], ruin: 0.2 },
+  // Identidad de las banderas exteriores
+  { x: -122, z: 95, w: 8, d: 7, floors: 1, style: 'brick', roof: 'gable', doors: ['e', 'n'], ruin: 0.35 },          // A: casa de labor del molino
+  { x: -108, z: 124, w: 6, d: 5, floors: 1, style: 'wood', roof: 'gable', doors: ['s'], ruin: 0.3 },                 // A: cobertizo
+  { x: 123, z: 97, w: 7, d: 14, floors: 1, floorH: 3.6, style: 'wood', roof: 'gable', doors: ['w', 'n'], ruin: 0.3, kind: 'barn' }, // B: establo
   // Especiales
   { x: 92, z: 104, w: 14, d: 10, floors: 1, floorH: 5.5, style: 'wood', roof: 'gable', doors: ['w', 'e'], bigDoors: true, ruin: 0.35, kind: 'barn' },
   { x: -112, z: -96, w: 22, d: 14, floors: 1, floorH: 6.5, style: 'concrete', roof: 'flatBroken', doors: ['e', 'w'], bigDoors: true, ruin: 0.2, kind: 'warehouse' },
@@ -129,6 +133,64 @@ export const VEHICLES = [
   { type: 'apc', x: -6, z: -112, rot: Math.PI + 0.05 },
   { type: 'apc', x: 112, z: 120, rot: Math.PI / 2 },
 ];
+
+// ───────────── Tierra de nadie y banderas exteriores (ver frontline.js / landmarks.js) ─────────────
+// Muros de linde de piedra seca ('stone': resiste balas, no explosivos) y setos ('hedge': destructibles).
+// [x, z, largo, eje, tipo, alto]; eje 'x' = el muro corre en X (protege del fuego norte/sur).
+// Los tramos que pisarían caminos, banderas, trincheras u otros objetos se recortan solos al construir.
+export const FIELD_WALLS = [
+  // ── mitad azul (sur) ──
+  [-30, 108, 16, 'x', 'stone', 1.2], [-62, 96, 14, 'x', 'hedge'], [-82, 142, 12, 'x', 'stone', 1.25],
+  [-122, 138, 14, 'z', 'hedge'], [30, 106, 16, 'x', 'stone', 1.2], [52, 126, 18, 'x', 'hedge'],
+  [82, 138, 12, 'z', 'stone', 1.3], [40, 82, 12, 'x', 'stone', 1.15], [76, 100, 10, 'z', 'hedge'],
+  [-24, 76, 12, 'z', 'stone', 1.2], [128, 110, 14, 'z', 'stone', 1.25], [-130, 102, 12, 'z', 'hedge'],
+  [22, 142, 10, 'x', 'hedge'], [-20, 142, 10, 'x', 'stone', 1.2], [-44, 74, 10, 'x', 'hedge'], [18, 70, 12, 'z', 'hedge'],
+  // ── flancos ──
+  [-110, 60, 14, 'x', 'stone', 1.25], [-118, 12, 16, 'x', 'hedge'], [-104, -20, 12, 'x', 'stone', 1.2],
+  [-124, -48, 12, 'z', 'stone', 1.3], [-66, 28, 12, 'z', 'hedge'], [110, 50, 14, 'x', 'stone', 1.2],
+  [118, 2, 16, 'x', 'hedge'], [114, -22, 12, 'z', 'stone', 1.25], [76, 22, 10, 'z', 'stone', 1.2],
+  [-86, 62, 10, 'x', 'hedge'], [-62, -26, 10, 'z', 'stone', 1.2], [66, -22, 10, 'z', 'hedge'],
+  // ── mitad roja (norte) ──
+  [-50, -96, 14, 'x', 'stone', 1.2], [-120, -128, 14, 'x', 'hedge'], [-60, -142, 12, 'x', 'stone', 1.25],
+  [26, -96, 12, 'x', 'stone', 1.2], [62, -104, 14, 'x', 'hedge'], [122, -102, 14, 'z', 'hedge'],
+  [132, -70, 12, 'x', 'stone', 1.2], [-22, -96, 10, 'z', 'stone', 1.25], [40, -150, 14, 'x', 'hedge'],
+  [-30, -150, 12, 'x', 'stone', 1.2], [-40, -74, 10, 'x', 'hedge'], [16, -72, 10, 'z', 'stone', 1.2],
+  // ── orillas del arroyo y claros que quedaban sin nada ──
+  [-102, -60, 10, 'x', 'stone', 1.2], [-94, -35, 8, 'x', 'hedge'], [36, -60, 10, 'x', 'stone', 1.2], [-12, -84, 10, 'x', 'stone', 1.25],
+  [76, -2, 10, 'z', 'hedge'], [88, 145, 8, 'x', 'stone', 1.2], [-128, -24, 10, 'z', 'hedge'], [8, 90, 8, 'x', 'hedge'], [56, 140, 10, 'x', 'stone', 1.2],
+  // ── A Molino: corral de piedra con dos portillos ──
+  [-85.5, 89, 5, 'x', 'stone', 1.35], [-77.5, 89, 3, 'x', 'stone', 1.35], [-82, 101, 12, 'x', 'stone', 1.35],
+  [-88, 92, 6, 'z', 'stone', 1.35], [-88, 99.5, 3, 'z', 'stone', 1.35], [-76, 95, 12, 'z', 'stone', 1.35],
+];
+
+// Rutas habituales (bases → banderas, banderas → pueblo, flancos). frontline.js rellena con coberturas
+// para que al recorrerlas nunca haya más de ~15–20 m sin algo tras lo que echarse.
+export const COVER_ROUTES = [
+  [[0, 146], [-50, 128], [-90, 108]], [[10, 146], [60, 124], [94, 98]], [[-6, 146], [-14, 100], [-12, 62]],
+  [[-5, -146], [-50, -120], [-84, -100]], [[10, -146], [60, -110], [90, -76]], [[6, -146], [12, -100], [8, -60]],
+  [[-92, 92], [-62, 62], [-42, 42]], [[92, 78], [66, 56], [44, 40]], [[-84, -86], [-60, -62], [-42, -42]],
+  [[88, -58], [66, -48], [50, -36]],
+  [[-108, 90], [-120, 40], [-114, -20], [-104, -60], [-98, -84]], [[108, 76], [122, 40], [120, 0], [108, -40], [100, -54]],
+  [[-80, -104], [-30, -100], [30, -100], [84, -84]], [[-84, 110], [-30, 112], [30, 112], [88, 96]],
+];
+
+// Flanqueo por el borde del bosque: x = lado (-1 oeste, +1 este); la x real se busca en el linde.
+export const FLANK_COVER = [
+  { side: -1, z: 34, kind: 'log' }, { side: -1, z: -56, kind: 'rocks' },
+  { side: 1, z: 40, kind: 'rocks' }, { side: 1, z: -24, kind: 'log' },
+];
+
+export const SILO = { x: 110, z: 111, r: 2.6, h: 12 };                       // B Granja
+export const WATER_TOWER = { x: -108, z: -119, half: 3.2, platH: 10 };      // D Depósito
+export const OBS_TOWERS = [{ x: -13, z: 160, start: 0 }, { x: 13, z: -160, start: 2 }]; // bases (8 m)
+export const BUNKERS = [{ x: 101, z: -77, facing: 'n' }, { x: 79, z: -101, facing: 's' }]; // E Puente
+export const MG_NESTS = [{ x: 82, z: -76, facing: 'n' }, { x: 100, z: -101, facing: 's' }];
+// D Depósito: contenedores [x, z, eje del largo, alturas apiladas] y pórtico grúa.
+export const CONTAINERS = [
+  [-76, -82, 'x', 2], [-76, -88.5, 'x', 1], [-65, -85, 'z', 1], [-82, -100, 'z', 2], [-74, -97, 'x', 1], [-70, -75, 'x', 1],
+];
+export const GANTRY = { x0: -82, x1: -70, z0: -91.5, z1: -79, h: 11 };
+export const EXPLOSIVE_BARRELS = [[-86, -80, 4], [-66, -93, 3], [-79, -85.3, 2]];
 
 // ───────────── Utilidades geométricas ─────────────
 export function distToSegment(px, pz, ax, az, bx, bz) {
@@ -222,5 +284,11 @@ export function getPads() {
   const c = CATHEDRAL;
   pads.push({ kind: 'rect', x: (c.x0 + c.x1) / 2 - 2, z: (c.z0 + c.z1) / 2, hw: (c.x1 - c.x0) / 2 + 4, hd: (c.z1 - c.z0) / 2 + 2, fall: 6, strength: 1 });
   pads.push({ kind: 'circle', x: WINDMILL.x, z: WINDMILL.z, r: WINDMILL.r + 2, fall: 5, strength: 1 });
+  // estructuras singulares: suelo llano bajo búnkeres, torres, silo y patio de contenedores
+  for (const b of BUNKERS) pads.push({ kind: 'rect', x: b.x, z: b.z, hw: 4, hd: 3.4, fall: 4, strength: 0.85 });
+  for (const t of OBS_TOWERS) pads.push({ kind: 'rect', x: t.x, z: t.z, hw: 3, hd: 3, fall: 4, strength: 1 });
+  pads.push({ kind: 'rect', x: WATER_TOWER.x, z: WATER_TOWER.z, hw: WATER_TOWER.half + 1, hd: WATER_TOWER.half + 1, fall: 5, strength: 1 });
+  pads.push({ kind: 'circle', x: SILO.x, z: SILO.z, r: SILO.r + 1.5, fall: 4, strength: 1 });
+  pads.push({ kind: 'rect', x: -74, z: -87, hw: 11, hd: 15, fall: 8, strength: 0.8 });
   return pads;
 }

@@ -14,7 +14,7 @@ function clean(g) {
   if (!out.attributes.uv) out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(out.attributes.position.count * 2), 2));
   return out;
 }
-function xform(g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+export function xform(g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   _e.set(rx, ry, rz, 'YXZ'); _q.setFromEuler(_e);
   _m.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz));
   const c = clean(g.clone()); c.applyMatrix4(_m); return c;
@@ -113,6 +113,91 @@ function makeRockGeo(seed) {
   g.computeVertexNormals();
   const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 2);
   return g;
+}
+
+/** Seto de 2,4 m: matas abultadas fusionadas (el borde se solapa con el tramo vecino). */
+function makeHedgeGeo(seed) {
+  const rand = mulberry32(seed);
+  const parts = [];
+  for (let i = 0; i < 6; i++) {
+    const g = new THREE.IcosahedronGeometry(1, 0);
+    // normales esféricas (sombreado suave aunque la malla sea de 20 caras: barato en calidad baja)
+    const p = g.attributes.position, nr = g.attributes.normal;
+    for (let k = 0; k < p.count; k++) {
+      const x = p.getX(k), y = p.getY(k), z = p.getZ(k), l = Math.hypot(x, y, z) || 1;
+      nr.setXYZ(k, x / l, y / l, z / l);
+    }
+    const r = 0.62 + rand() * 0.2;
+    parts.push(xform(g, -1.1 + i * 0.44 + (rand() - 0.5) * 0.12, 0.62 + rand() * 0.35, (rand() - 0.5) * 0.15, 0, rand() * 3, 0, r * 1.05, r * 1.25, r * 0.85));
+  }
+  const g = merge(parts);
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2.5, uv.getY(i) * 2.5);
+  return g;
+}
+
+/** Carro de madera volcado de costado (largo en Z, apoyado en el suelo). */
+function makeCartGeo() {
+  const B = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => xform(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
+  const P = [
+    B(1.7, 0.1, 3.0, 0, 0.9, 0), B(0.08, 0.55, 3.0, -0.85, 1.22, 0), B(0.08, 0.55, 3.0, 0.85, 1.22, 0),
+    B(1.7, 0.55, 0.08, 0, 1.22, -1.5), B(1.7, 0.45, 0.08, 0, 1.17, 1.5, 0.15),
+    B(0.08, 0.08, 2.2, -0.45, 0.82, 2.4, -0.12), B(0.08, 0.08, 2.2, 0.45, 0.82, 2.4, -0.12),
+    B(2.1, 0.12, 0.12, 0, 0.66, 0.2),
+  ];
+  for (const sx of [-1, 1]) {
+    P.push(xform(new THREE.CylinderGeometry(0.66, 0.66, 0.1, 14), sx * 1.0, 0.66, 0.2, 0, 0, Math.PI / 2));
+    P.push(xform(new THREE.CylinderGeometry(0.16, 0.16, 0.18, 8), sx * 1.0, 0.66, 0.2, 0, 0, Math.PI / 2));
+  }
+  const g = merge(P);
+  // volcado sobre el costado izquierdo y apoyado en y=0
+  g.rotateZ(Math.PI / 2 - 0.08);
+  g.computeBoundingBox();
+  const bb = g.boundingBox;
+  g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, 0);
+  return g;
+}
+
+/** Alambrada de 3 m: dos piquetes, tres hilos y una concertina en hélice. */
+function makeWireGeo() {
+  const P = [];
+  for (const x of [-1.45, 1.45]) P.push(xform(new THREE.BoxGeometry(0.07, 1.05, 0.07), x, 0.5, 0, 0, 0, (x > 0 ? 1 : -1) * 0.06));
+  for (const y of [0.3, 0.62, 0.92]) P.push(xform(new THREE.BoxGeometry(3.0, 0.016, 0.016), 0, y, 0));
+  const pts = [];
+  for (let i = 0; i <= 84; i++) {
+    const t = i / 84, a = t * Math.PI * 2 * 7;
+    pts.push(new THREE.Vector3(-1.5 + t * 3, 0.38 + Math.sin(a) * 0.36, Math.cos(a) * 0.38 + 0.05));
+  }
+  P.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 84, 0.014, 3, false));
+  return merge(P);
+}
+
+/** Tronco caído de 7 m a lo largo de X con muñones de ramas y raigambre. */
+function makeLogGeo() {
+  const trunk = new THREE.CylinderGeometry(0.46, 0.58, 7, 10, 3);
+  const p = trunk.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * (1 + 0.06 * Math.sin(y * 1.7))); }
+  trunk.computeVertexNormals();
+  const uv = trunk.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 5);
+  const P = [xform(trunk, 0, 0.5, 0, 0, 0, Math.PI / 2)];
+  P.push(xform(new THREE.CylinderGeometry(0.08, 0.16, 1.4, 6), 1.2, 1.0, 0.2, 0.5, 0, -0.4));
+  P.push(xform(new THREE.CylinderGeometry(0.07, 0.13, 1.1, 6), -1.6, 0.7, -0.5, -0.9, 0, 0.3));
+  P.push(xform(new THREE.CylinderGeometry(1.15, 0.85, 0.35, 9), -3.6, 0.75, 0, 0, 0, Math.PI / 2));
+  return merge(P);
+}
+
+/** Contenedor de 20 pies (6,06 × 2,59 × 2,44) con chapa ondulada y puertas en +X; base en y=0. */
+function makeContainerGeo() {
+  const L = 6.06, H = 2.59, Wd = 2.44;
+  const B = (w, h, d, x, y, z) => xform(new THREE.BoxGeometry(w, h, d), x, y, z);
+  const P = [B(L - 0.1, H - 0.12, Wd - 0.08, 0, H / 2, 0)];
+  for (let i = 0; i < 20; i++) {
+    const x = -L / 2 + 0.3 + i * ((L - 0.6) / 19);
+    for (const s of [-1, 1]) P.push(B(0.13, H - 0.3, 0.06, x, H / 2, s * (Wd / 2 - 0.02)));
+  }
+  for (const s of [-1, 1]) for (const yy of [0.06, H - 0.06]) P.push(B(L, 0.12, 0.1, 0, yy, s * (Wd / 2 - 0.05)));
+  for (const s of [-1, 1]) for (const zz of [-1, 1]) P.push(B(0.14, H, 0.14, s * (L / 2 - 0.07), H / 2, zz * (Wd / 2 - 0.07)));
+  for (const zz of [-0.75, -0.35, 0.35, 0.75]) P.push(B(0.05, H - 0.3, 0.05, L / 2 + 0.02, H / 2, zz));
+  return merge(P);
 }
 
 // ───────────── Vehículos ─────────────
@@ -268,6 +353,86 @@ export function createProps(W) {
     b.add({ x, y: W.H(x, z) + sy * 0.3, z, sx, sy, sz, yaw: rand() * 6.28, pitch: (rand() - 0.5) * 0.7, roll: (rand() - 0.5) * 0.7, color: [0xc8bfb0, 0xa59c90, 0x8e857a, 0xb89a80][Math.floor(rand() * 4)] });
   };
 
+  // ───── Tierra de nadie: setos, pajares, pacas, carros, alambradas, troncos ─────
+  // Lotes con prefijo "deco": en calidad baja no proyectan sombra (ver WorldSystem DETAIL_SHADOW_RE).
+  const hedgeMat = lazy('hedgeMat', () => new THREE.MeshStandardMaterial({ color: 0x9cbc58, map: M.hay.map, normalMap: M.hay.normalMap, roughness: 1 }));
+  /** Seto: tramo de 2,4 m (cobertura alta, la cortan balas y explosiones). */
+  props.hedge = (x, z, yaw) => {
+    const b = W.batches.get('decoHedge', () => makeHedgeGeo(77), hedgeMat, { name: 'decoHedge' });
+    const sy = 0.85 + rand() * 0.25;
+    b.add({ x, y: W.H(x, z) - 0.15, z, yaw: yaw + (rand() < 0.5 ? 0 : Math.PI), sx: 1, sy, sz: 0.9 + rand() * 0.2,
+      color: [0xffffff, 0xe8f0d8, 0xd8e4c0, 0xf0e8d0][Math.floor(rand() * 4)],
+      collider: { size: [2.4, 1.75 * sy, 1.0], cy: 0.85 * sy, material: 'wood', destructible: true, health: 110, cover: 'high', userData: { burnable: true, hedge: true } } });
+  };
+  /** Pajar (almiar): mole de paja de 3 m, sólo cae con explosivos. */
+  props.haystack = (x, z) => {
+    const b = W.batches.get('decoHaystack', () => merge([
+      xform(new THREE.CylinderGeometry(1.45, 1.55, 1.8, 12), 0, 0.9, 0),
+      xform(new THREE.ConeGeometry(1.62, 1.6, 12), 0, 1.8 + 0.8, 0),
+    ]), M.hay, { name: 'decoHaystack' });
+    b.add({ x, y: W.H(x, z) - 0.1, z, yaw: rand() * 6.28, sx: 1, sy: 0.9 + rand() * 0.2, sz: 1, color: [0xe8d9a8, 0xd8c690, 0xc9b27a][Math.floor(rand() * 3)],
+      collider: { size: [2.9, 2.9, 2.9], cy: 1.45, material: 'sandbag', destructible: true, health: 120, cover: 'high', userData: { burnable: true } } });
+  };
+  /** Pila de pacas rectangulares (cobertura baja). yaw 0 → la pila corre en X. */
+  props.baleStack = (x, z, yaw = 0) => {
+    const b = W.batches.get('decoBales', () => {
+      const bale = new THREE.BoxGeometry(1.12, 0.5, 0.56);
+      const r = mulberry32(61), P = [];
+      for (let l = 0; l < 2; l++) for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) {
+        P.push(xform(bale, (i - 0.5) * 1.15 + (r() - 0.5) * 0.06, 0.25 + l * 0.5, (k - 0.5) * 0.58, 0, (r() - 0.5) * 0.08, 0));
+      }
+      P.push(xform(bale, 0.3, 1.25, 0.1, 0, 0.5, 0));
+      return merge(P);
+    }, M.hay, { name: 'decoBales' });
+    b.add({ x, y: W.H(x, z) - 0.04, z, yaw, color: [0xf0e0b0, 0xe0cc98, 0xd4c088][Math.floor(rand() * 3)],
+      collider: { size: [2.35, 1.02, 1.2], cy: 0.51, material: 'sandbag', destructible: true, health: 70, cover: 'low', userData: { burnable: true } } });
+  };
+  /** Carro de labranza volcado de costado. yaw 0 → corre en Z. */
+  props.cart = (x, z, yaw = 0) => {
+    const b = W.batches.get('decoCart', () => makeCartGeo(), M.wood, { name: 'decoCart' });
+    b.add({ x, y: W.H(x, z) - 0.05, z, yaw, color: [0xb89a72, 0x9c8462, 0xa88f6c][Math.floor(rand() * 3)],
+      collider: { size: [1.25, 1.75, 3.1], cy: 0.88, material: 'wood', destructible: true, health: 130, cover: 'high', userData: { burnable: true } } });
+  };
+  const wireMat = lazy('wireMat', () => new THREE.MeshStandardMaterial({ color: 0x6a625a, roughness: 0.55, metalness: 0.6 }));
+  /** Tramo de alambrada de 3 m (postes + concertina). No para balas; frena el paso y cae con explosivos. */
+  props.wire = (x, z, yaw) => {
+    const b = W.batches.get('decoWire', () => makeWireGeo(), wireMat, { name: 'decoWire' });
+    b.add({ x, y: W.H(x, z) - 0.05, z, yaw: yaw + (rand() - 0.5) * 0.06,
+      collider: { size: [3.0, 0.62, 0.8], cy: 0.31, material: 'metal', destructible: true, health: 45, userData: { wire: true } } });
+  };
+  props.wireLine = (ax, az, bx, bz, gapChance = 0.12) => {
+    const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 3));
+    const yaw = Math.atan2(-(bz - az), bx - ax);
+    for (let i = 0; i < n; i++) {
+      if (i > 0 && rand() < gapChance) continue;
+      const t = (i + 0.5) / n;
+      props.wire(ax + (bx - ax) * t, az + (bz - az) * t, yaw);
+    }
+  };
+  /** Tronco caído (axis 'x' o 'z'): cobertura baja indestructible. */
+  props.log = (x, z, axis = 'x', len = 7) => {
+    const b = W.batches.get('decoLog', () => makeLogGeo(), M.bark, { name: 'decoLog' });
+    const yaw = (axis === 'x' ? 0 : Math.PI / 2) + (rand() < 0.5 ? 0 : Math.PI);
+    const s = len / 7;
+    b.add({ x, y: W.H(x, z) - 0.12, z, yaw, sx: s, sy: 1, sz: 1, color: [0xffffff, 0xe0d8cc][Math.floor(rand() * 2)],
+      collider: { size: [len + 0.2, 1.05, 1.25], cy: 0.5, material: 'wood', destructible: false, cover: 'low' } });
+  };
+  const contMat = lazy('contMat', () => new THREE.MeshStandardMaterial({ color: 0xffffff, normalMap: M.metalGrey.normalMap, roughness: 0.6, metalness: 0.3 }));
+  /** Contenedor marítimo de 20 pies. axis 'x' → largo en X. level: 0 suelo, 1 apilado. */
+  props.container = (x, z, axis = 'x', level = 0, color) => {
+    const b = W.batches.get('container', () => makeContainerGeo(), contMat, { name: 'containers' });
+    const yaw = (axis === 'x' ? 0 : Math.PI / 2) + (rand() < 0.5 ? 0 : Math.PI);
+    let y = W.H(x, z);
+    for (const [dx, dz] of [[3, 1.2], [-3, 1.2], [3, -1.2], [-3, -1.2]]) {
+      const [ox, oz] = axis === 'x' ? [dx, dz] : [dz, dx];
+      y = Math.max(y, W.H(x + ox, z + oz));
+    }
+    y += level * 2.6 - 0.02;
+    b.add({ x, y, z, yaw, color: color ?? [0xb4583a, 0x4f7aa6, 0x5f8a4e, 0xc9c4b8, 0xb08a3a, 0x8a3a32][Math.floor(rand() * 6)],
+      collider: { size: [6.1, 2.6, 2.46], cy: 1.3, material: 'metal', destructible: false, cover: level === 0 ? 'high' : null } });
+    return y + 2.6;
+  };
+
   // ───── Torre de vigilancia (con escalera) ─────
   props.watchtower = (x, z, yaw = 0) => {
     const y0 = W.H(x, z) - 0.3, hgt = 5.2;
@@ -280,12 +445,20 @@ export function createProps(W) {
     // techo
     bx(0, 0, y0 + hgt + 2.5, y0 + hgt + 2.7, 3.8, 3.8, { health: 25, noCollider: false });
     for (const lx of [-1.6, 1.6]) for (const lz of [-1.6, 1.6]) bx(lx, lz, y0 + hgt + 1.15, y0 + hgt + 2.5, 0.12, 0.12, { noCollider: true });
-    // escalera lateral (peldaños)
-    const n = 15, rise = hgt / n;
+    // escalera lateral (peldaños). Arranca a ras del terreno en su pie (en ladera puede necesitar más peldaños)
+    // y el último queda frente al hueco de la barandilla este (lz -1,7..0) para poder pasar a la plataforma.
+    const topY = y0 + hgt;
+    let yFoot = Infinity, n = 15;
+    for (let it = 0; it < 3; it++) {
+      const [fx, fz] = L(2.0, -0.8 + (n - 1) * 0.24 + 0.3);
+      yFoot = Math.min(yFoot, W.H(fx, fz) - 0.05, topY - 2);
+      n = Math.max(8, Math.ceil((topY - yFoot) / 0.36));
+    }
+    const rise = (topY - yFoot) / n;
     for (let i = 0; i < n; i++) {
-      const top = y0 + (i + 1) * rise;
-      const [px, pz] = L(2.0, 1.8 - i * 0.24 + 0.0);
-      addBox(W, 'wood', px, (y0 - 0.5 + top) / 2, pz, 0.9, top - (y0 - 0.5), 0.26, { tint: 0x8d7a58, yaw, destructible: false, health: 40 });
+      const top = yFoot + (i + 1) * rise;
+      const [px, pz] = L(2.0, -0.8 + (n - 1 - i) * 0.24);
+      addBox(W, 'wood', px, (yFoot - 0.6 + top) / 2, pz, 0.9, top - (yFoot - 0.6), 0.26, { tint: 0x8d7a58, yaw, destructible: false, health: 40 });
     }
     W.hf.markFootprint(x - 2.5, z - 2.5, x + 2.5, z + 2.5, 255, 0.5);
   };

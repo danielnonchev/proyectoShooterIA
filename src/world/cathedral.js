@@ -4,6 +4,7 @@
 // Todo es mampostería por bloques (masonry.js): cada sillar cae donde estalla la granada.
 import * as THREE from 'three';
 import { decoBatches, deco, findCell, buildGableRoof, addBox } from './structures.js';
+import { buildBelfry } from './landmarks.js';
 
 const S60 = Math.sin(Math.PI / 3);
 
@@ -218,8 +219,11 @@ export function buildCathedral(W, C) {
       if (op.kind === 'lancet') {
         const ys = op.y1 - ow * S60;
         deco(archHead, w, uc, ys, 0, ow, ow, w.t, tint, { probe: [uc, op.y1 + 0.3] });
-        const gb = lancetBatch(+ow.toFixed(2), +(op.y1 - op.y0).toFixed(2));
-        deco(gb, w, uc, op.y0, -0.05, 1, 1, 1, 0xffffff, { probe: [op.u0 - 0.2, (op.y0 + op.y1) / 2] });
+        // los vanos del cuerpo de campanas quedan abiertos (sin vidriera): el campanario es transitable
+        if (!(w.tower && op.y0 >= yF + 18)) {
+          const gb = lancetBatch(+ow.toFixed(2), +(op.y1 - op.y0).toFixed(2));
+          deco(gb, w, uc, op.y0, -0.05, 1, 1, 1, 0xffffff, { probe: [op.u0 - 0.2, (op.y0 + op.y1) / 2] });
+        }
         // derrame: columnillas en las jambas y vierteaguas
         for (const sgn of [-1, 1]) deco(shaft, w, uc + sgn * (ow / 2 + 0.08), (op.y0 + ys) / 2, n0 + 0.02, 0.16, ys - op.y0, 0.16, trim, { probe: [uc + sgn * (ow / 2 + 0.25), (op.y0 + ys) / 2] });
         deco(D.stone, w, uc, op.y0 - 0.06, n0 + 0.08, ow + 0.35, 0.14, 0.26, trim, { probe: [uc, op.y0 - 0.3] });
@@ -375,6 +379,10 @@ export function buildCathedral(W, C) {
   addBox(W, 'stone', XA + 0.6, yF + 0.4 + 0.55, zc, 1.1, 1.1, 2.6, { tint: 0xf2ebdc, health: 220, cover: 'high', material: 'rock' }); // altar
   D.stone.add({ x: XA + 0.6, y: yF + 1.52, z: zc, sx: 1.3, sy: 0.08, sz: 2.8, color: trim });
   cross(XA + 2.6, yF + 0.4, zc, 1.6, Math.PI / 2);
+
+  // ── Campanario accesible: escalera de caracol en la torre norte hasta el cuerpo de campanas ──
+  // (alféizar de los ventanales a 1 m del forjado: se dispara de pie y se cubre agachado)
+  buildBelfry(W, { x0: X0 + TT, x1: X0 + TW - TT, z0: nz0 - TW + TT, z1: nz0 - TT }, yF, yF + 17.6);
 
   W.hf.markFootprint(X0 - 3, TZ0, XA + R, TZ1, 255, 1.2);
   return { walls, yF };
