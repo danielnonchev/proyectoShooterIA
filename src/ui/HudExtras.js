@@ -172,7 +172,7 @@ export class HudExtras {
       this._vt = vt;
       this.hud.el.classList.toggle('in-vehicle', !!vs);
       this.hud.el.classList.toggle('in-jeep', vt === 'jeep');
-      setText(this.vHelp, vt === 'tank' ? 'W/S avanzar · A/D girar · Ratón: torreta · Clic: cañón · F: bajar' : 'W/S acelerar · A/D girar · Espacio: freno de mano · F: bajar');
+      setText(this.vHelp, vt === 'tank' ? 'W/S avanzar · A/D girar · Ratón: torreta · Clic: cañón · Clic dcho: mirilla · F: bajar' : 'W/S acelerar · A/D girar · Espacio: freno de mano · F: bajar');
     }
     if (vs) {
       setText(this.vName, vs.name);

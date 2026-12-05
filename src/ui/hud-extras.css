@@ -178,3 +178,21 @@
 /* En vehículo: sin panel de munición; en el jeep tampoco mira */
 .hud.in-vehicle .ammo { display: none; }
 .hud.in-jeep .crosshair { display: none; }
+
+/* ── Mirilla del artillero del tanque ── */
+.tank-sight { position: fixed; inset: 0; pointer-events: none; z-index: 30; display: none; font-family: inherit; }
+.tank-sight.on { display: block; }
+.ts-vignette { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0 34vh, rgba(0,0,0,.55) 38vh, #000 44vh); }
+.ts-reticle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.ts-h, .ts-v { position: absolute; background: rgba(20, 20, 20, .85); }
+.ts-h { left: -32vh; width: 64vh; top: -1px; height: 2px; clip-path: polygon(0 0, 40% 0, 40% 100%, 0 100%, 0 0, 60% 0, 100% 0, 100% 100%, 60% 100%); }
+.ts-v { top: 3vh; height: 30vh; left: -1px; width: 2px; }
+.ts-chevron { position: absolute; left: -9px; top: 0; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 12px solid rgba(20,20,20,.9); }
+.ts-mark { position: absolute; left: 0; top: 0; }
+.ts-mark i { position: absolute; left: -2.2vh; width: 4.4vh; top: -1px; height: 2px; background: rgba(20,20,20,.85); }
+.ts-mark span { position: absolute; left: 2.8vh; top: -.7em; font-size: 12px; font-weight: 700; color: rgba(20,20,20,.9); }
+.ts-info { position: absolute; left: 50%; bottom: 9vh; transform: translateX(-50%); display: flex; gap: 28px; font-size: 13px; letter-spacing: .12em; color: #d9c48a; text-shadow: 0 1px 2px #000; }
+.ts-gun { color: #e06a4a; }
+.ts-gun.ready { color: #8fd17a; }
+.ts-hint { position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); font-size: 11px; color: rgba(255,255,255,.55); letter-spacing: .08em; }
+body.in-tank-sight .hx-vehicle { opacity: .35; }

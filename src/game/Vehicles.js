@@ -18,12 +18,21 @@ export const VEHICLE_TYPES = {
     armored: false, dmgMul: 1.4, crush: ['wood', 'fence', 'hay', 'cloth', 'foliage'],
   },
   tank: {
-    id: 'tank', name: 'Tanque ligero M-24', hp: 1300, maxSpeed: 10.5, reverse: 4.5, accel: 4, brake: 9, drag: 5,
-    turn: 0.95, len: 5.6, wid: 3.0, hgt: 2.45, seat: [0, 1.1, 0.2], camDist: 10.5, camH: 3.4,
+    // Lento y tosco: acelera con pereza, gira poco y la torreta se mueve despacio.
+    id: 'tank', name: 'Tanque ligero M-24', hp: 1000, maxSpeed: 6.2, reverse: 2.4, accel: 1.5, brake: 4.5, drag: 3.2,
+    turn: 0.48, steerResp: 1.8, len: 5.6, wid: 3.0, hgt: 2.45, seat: [0, 1.1, 0.2], camDist: 10.5, camH: 3.4,
     armored: true, dmgMul: 0.85, crush: ['wood', 'fence', 'hay', 'cloth', 'foliage', 'sandbag', 'brick', 'plaster', 'stone', 'concrete', 'metal'],
-    gun: { name: 'Cañón 75 mm', reload: 3.6, speed: 165, gravity: 5, damage: 280, radius: 7.5 },
+    // Blindaje por zonas (multiplicador de daño explosivo): frontal, lateral, trasero y desde arriba.
+    armor: { front: 0.65, side: 1.25, rear: 1.9, top: 1.5 },
+    traverse: 0.42, elevate: 0.22,      // rad/s de torreta y cañón
+    gun: { name: 'Cañón 75 mm', reload: 5.5, speed: 165, gravity: 5, damage: 280, radius: 7.5 },
   },
 };
+
+// Mirilla del artillero (clic derecho): campo de visión y marcas de distancia del retículo.
+const SIGHT_FOV = 17;
+const SIGHT_RANGES = [200, 400, 600, 800];
+const CRIPPLED_AT = 0.35;              // por debajo de este % de vida, orugas dañadas: va a media velocidad
 
 const RESPAWN_TIME = 40;
 const ENTER_RANGE = 3.6;
@@ -386,7 +395,9 @@ export class Vehicles {
     if (!v) return null;
     let gun = 'SIN ARMA · SOLO TRANSPORTE';
     if (v.T.gun) gun = v.reload > 0 ? `${v.T.gun.name.toUpperCase()} · RECARGANDO ${v.reload.toFixed(1)} s` : `${v.T.gun.name.toUpperCase()} · LISTO`;
-    return { name: v.T.name.toUpperCase(), hp: Math.max(0, v.hp / v.T.hp), speed: Math.abs(v.speed) * 3.6, gun, type: v.type };
+    const crippled = !!v.T.armored && v.hp / v.T.hp < CRIPPLED_AT;
+    if (crippled) gun = `ORUGAS DAÑADAS · ${gun}`;
+    return { name: v.T.name.toUpperCase(), hp: Math.max(0, v.hp / v.T.hp), speed: Math.abs(v.speed) * 3.6, gun, type: v.type, crippled };
   }
 
   requestEnter(v) {
@@ -430,6 +441,7 @@ export class Vehicles {
     if (!v) return;
     const { systems, physics } = this.ctx;
     const pl = systems.player, pe = pl.entity;
+    this._setSight(false);
     this.current = null;
     pe.inVehicle = null;
     pl.vehicleCtl = null;
@@ -490,11 +502,14 @@ export class Vehicles {
     const thr = live ? (input.isDown('KeyW') ? 1 : 0) - (input.isDown('KeyS') ? 1 : 0) : 0;
     const steerIn = live ? (input.isDown('KeyA') ? 1 : 0) - (input.isDown('KeyD') ? 1 : 0) : 0;
     const hand = live && input.isDown('Space');
-    v.steer += (steerIn - v.steer) * Math.min(1, dt * (T.armored ? 6 : 4));
+    v.steer += (steerIn - v.steer) * Math.min(1, dt * (T.steerResp || 4));
+    if (T.gun && live && input.mousePressed(2)) this._setSight(!this.sight);
 
-    // Velocidad
+    // Velocidad (orugas dañadas: tope a media velocidad)
+    const crippled = T.armored && v.hp / T.hp < CRIPPLED_AT;
+    const vmax = crippled ? T.maxSpeed * 0.5 : T.maxSpeed;
     let sp = v.speed;
-    if (thr > 0) sp += (sp < 0 ? T.brake : T.accel * (1 - Math.max(0, sp) / T.maxSpeed * 0.55)) * dt;
+    if (thr > 0) sp += (sp < 0 ? T.brake : T.accel * (1 - Math.max(0, sp) / vmax * 0.55)) * dt;
     else if (thr < 0) sp -= (sp > 0 ? T.brake : T.accel * 0.7) * dt;
     else sp -= Math.sign(sp) * Math.min(Math.abs(sp), T.drag * dt);
     if (hand) sp -= Math.sign(sp) * Math.min(Math.abs(sp), T.brake * 1.2 * dt);
@@ -502,6 +517,7 @@ export class Vehicles {
     sp -= Math.sin(v.pitch) * 9.81 * dt * (T.armored ? 0.35 : 0.55);
     if (v.pitch > 0.62 && sp > 0) sp = Math.min(sp, 1.2);      // demasiado empinado
     sp = THREE.MathUtils.clamp(sp, -T.reverse, T.maxSpeed);
+    if (sp > vmax) sp -= Math.min(sp - vmax, T.brake * dt);
     if (!v.grounded) sp *= 1 - 0.05 * dt;
     v.speed = sp;
 
@@ -525,7 +541,8 @@ export class Vehicles {
     // Torreta y cañón
     const pl = this.ctx.systems.player;
     if (v.T.gun) {
-      this._aimPoint(v, pl, dt);
+      if (this.sight) this._aimSight(v, pl, dt);
+      else this._aimPoint(v, pl, dt);
       if (v.reload > 0) v.reload -= dt;
       if (live && input.mousePressed(0) && v.reload <= 0) this._fire(v);
     }
@@ -552,9 +569,84 @@ export class Vehicles {
     let pitchT = Math.atan2(P.y - (tp.y + 0.3), dist) + Math.atan2(0.5 * g.gravity * t * t, dist);
     // El cañón está montado en el casco inclinado: se descuenta el cabeceo del casco
     pitchT = THREE.MathUtils.clamp(pitchT - v.pitch * Math.cos(angDiff(yawT, v.yaw)), -0.14, 0.33);
+    this._slewTurret(v, yawT, pitchT, dt);
+  }
+
+  /** Torreta pesada: gira con aceleración limitada hacia el objetivo (se nota la inercia). */
+  _slewTurret(v, yawT, pitchT, dt) {
+    const T = v.T;
+    const maxY = T.traverse || 1.15, maxP = T.elevate || 0.6;
     const dy = angDiff(yawT, v.turretYaw);
-    v.turretYaw += THREE.MathUtils.clamp(dy, -1.15 * dt, 1.15 * dt);
-    v.gunPitch += THREE.MathUtils.clamp(pitchT - v.gunPitch, -0.6 * dt, 0.6 * dt);
+    // Velocidad deseada proporcional al error, con rampa (arranca y frena con pereza)
+    const want = THREE.MathUtils.clamp(dy * 3, -maxY, maxY);
+    v.turretVel = (v.turretVel || 0) + THREE.MathUtils.clamp(want - (v.turretVel || 0), -maxY * 2.2 * dt, maxY * 2.2 * dt);
+    v.turretYaw += v.turretVel * dt;
+    v.gunPitch += THREE.MathUtils.clamp(pitchT - v.gunPitch, -maxP * dt, maxP * dt);
+  }
+
+  /** Apuntado con la mirilla: el ratón marca hacia dónde girar; la vista va pegada al cañón. */
+  _aimSight(v, pl, dt) {
+    // El objetivo del ratón no puede adelantarse demasiado a la torreta (sensación de peso)
+    const lead = 0.22;
+    const dy = angDiff(pl.yaw, v.turretYaw);
+    if (Math.abs(dy) > lead) pl.yaw = v.turretYaw + Math.sign(dy) * lead;
+    const hullP = v.pitch * Math.cos(angDiff(v.turretYaw, v.yaw));
+    pl.pitch = THREE.MathUtils.clamp(pl.pitch, -0.14 + hullP, 0.33 + hullP);
+    const pitchT = THREE.MathUtils.clamp(pl.pitch - hullP, -0.14, 0.33);
+    this._slewTurret(v, pl.yaw, pitchT, dt);
+  }
+
+  _setSight(on) {
+    const v = this.current;
+    on = !!(on && v?.T.gun);
+    if (on === !!this.sight) return;
+    this.sight = on;
+    const pl = this.ctx.systems.player;
+    if (on && v) {
+      pl.yaw = v.turretYaw;
+      pl.pitch = v.gunPitch + v.pitch * Math.cos(angDiff(v.turretYaw, v.yaw));
+    } else if (pl) {
+      pl.pitch = THREE.MathUtils.clamp(pl.pitch, -0.3, 0.3);
+    }
+    this._sightEl().classList.toggle('on', on);
+    document.body.classList.toggle('in-tank-sight', on);
+    if (!on) { const cam = this.ctx.camera; cam.fov = this.ctx.config.fov || 75; cam.updateProjectionMatrix(); }
+    this.ctx.systems.audio?.play?.('switch', { volume: 0.6 });
+  }
+
+  /** Retículo de la mirilla (DOM, se crea la primera vez). Las marcas de distancia se recolocan según la caída real. */
+  _sightEl() {
+    if (this._sight) return this._sight;
+    const el = document.createElement('div');
+    el.className = 'tank-sight';
+    const g = VEHICLE_TYPES.tank.gun;
+    const marks = SIGHT_RANGES.map((d) => {
+      const t = d / g.speed;
+      const drop = Math.atan2(0.5 * g.gravity * t * t, d);           // ángulo de caída a esa distancia
+      return `<div class="ts-mark" data-drop="${drop.toFixed(5)}"><i></i><span>${d / 100}</span></div>`;
+    }).join('');
+    el.innerHTML = `<div class="ts-vignette"></div><div class="ts-reticle"><div class="ts-chevron"></div><div class="ts-h"></div><div class="ts-v"></div>${marks}</div>`
+      + '<div class="ts-info"><span class="ts-gun"></span><span class="ts-range"></span></div><div class="ts-hint">Clic derecho: salir de la mirilla</div>';
+    document.body.appendChild(el);
+    this._sight = el;
+    this._sightGun = el.querySelector('.ts-gun');
+    this._sightRange = el.querySelector('.ts-range');
+    this._sightMarks = [...el.querySelectorAll('.ts-mark')];
+    return el;
+  }
+
+  _updateSightHud(v) {
+    const el = this._sight;
+    if (!el) return;
+    const H = window.innerHeight;
+    const pxPerRad = (H / 2) / Math.tan(THREE.MathUtils.degToRad(SIGHT_FOV) / 2);
+    for (const m of this._sightMarks) m.style.transform = `translateY(${(Math.tan(+m.dataset.drop) * pxPerRad).toFixed(1)}px)`;
+    this._sightGun.textContent = v.reload > 0 ? `RECARGANDO ${v.reload.toFixed(1)} s` : 'CARGADO · HE';
+    this._sightGun.classList.toggle('ready', v.reload <= 0);
+    const cam = this.ctx.camera;
+    _d.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    const hit = this.ctx.physics.raycast(cam.position, _d, 1200, { entities: false, filter: (c) => c.id !== v.colliderId });
+    this._sightRange.textContent = hit ? `${Math.round(hit.distance / 5) * 5} m` : '---- m';
   }
 
   _collide(v, dt) {
@@ -702,9 +794,21 @@ export class Vehicles {
       const radius = (e.radius || 6) * 1.1;
       if (d > radius && e.directVehicle !== v.id) continue;
       const k = e.directVehicle === v.id ? 1 : 1 - d / radius;
-      const amount = e.damage * k * v.T.dmgMul * (e.tankShell ? 1.15 : 1);
+      const amount = e.damage * k * v.T.dmgMul * (e.tankShell ? 1.15 : 1) * this._armorMul(v, e.position);
       if (amount >= 1) this.damage(v, amount, e.source || null, e.weapon || 'Explosión');
     }
+  }
+
+  /** Multiplicador por zona de impacto: el blindado aguanta de frente y es vulnerable por detrás y desde arriba. */
+  _armorMul(v, p) {
+    const A = v.T.armor;
+    if (!A) return 1;
+    const dx = p.x - v.pos.x, dz = p.z - v.pos.z, dy = p.y - (v.pos.y + v.T.hgt);
+    const h = Math.hypot(dx, dz);
+    if (dy > 0.6 && dy > h * 0.9) return A.top;          // artillería / granada sobre el techo
+    if (h < 1e-3) return A.side;
+    const fwd = (-Math.sin(v.yaw) * dx - Math.cos(v.yaw) * dz) / h;
+    return fwd > 0.55 ? A.front : fwd < -0.55 ? A.rear : A.side;
   }
 
   /** ¿Somos la autoridad de este vehículo? (conductor local, o anfitrión/individual si va vacío). */
@@ -776,7 +880,7 @@ export class Vehicles {
     v.pos.copy(v.spawn.pos);
     v.yaw = v.spawn.yaw;
     v.turretYaw = v.yaw;
-    v.gunPitch = 0; v.speed = 0; v.vy = 0; v.reload = 0;
+    v.gunPitch = 0; v.speed = 0; v.vy = 0; v.reload = 0; v.turretVel = 0;
     setBurnt(v.mesh.root, false);
     this._setDriver(v, null);
     this._groundSnap(v, true);
@@ -839,8 +943,35 @@ export class Vehicles {
     const { camera: cam, physics } = this.ctx;
     const pl = this.ctx.systems.player;
     const T = v.T;
-    const yaw = pl.yaw, pitch = THREE.MathUtils.clamp(pl.pitch, -0.55, 0.5);
-    pl.pitch = pitch;
+    // Traqueteo del blindado: vibración que crece con la velocidad (y un poco al ralentí)
+    let rx = 0, ry = 0;
+    if (T.armored) {
+      this._rumbleT = (this._rumbleT || 0) + dt * (18 + Math.abs(v.speed) * 4);
+      const a = 0.0012 + Math.abs(v.speed) / T.maxSpeed * 0.0045;
+      rx = Math.sin(this._rumbleT * 1.7) * a + Math.sin(this._rumbleT * 3.1) * a * 0.5;
+      ry = Math.sin(this._rumbleT * 1.3 + 1) * a * 0.6;
+    }
+
+    if (this.sight && T.gun) {
+      // Vista del artillero: pegada al cañón, a la altura del mantelete
+      const m = v.mesh.muzzle;
+      m.updateWorldMatrix(true, false);
+      const q = m.getWorldQuaternion(_q);
+      _d.set(0, 0, -1).applyQuaternion(q);
+      m.getWorldPosition(_v).addScaledVector(_d, -2.6);
+      _v.y += 0.38;
+      cam.position.copy(_v);
+      cam.quaternion.copy(q);
+      cam.rotateX(rx * 2.5); cam.rotateY(ry * 2.5);
+      if (cam.fov !== SIGHT_FOV) { cam.fov = SIGHT_FOV; cam.updateProjectionMatrix(); }
+      cam.updateMatrixWorld();
+      this._camPos.copy(cam.position);
+      this._updateSightHud(v);
+      return;
+    }
+
+    pl.pitch = THREE.MathUtils.clamp(pl.pitch, -0.55, 0.5);
+    const yaw = pl.yaw + ry, pitch = pl.pitch + rx;
     const target = _v.copy(v.pos); target.y += T.camH * 0.75;
     _d.set(0, 0, -1).applyEuler(_e.set(pitch, yaw, 0, 'YXZ'));
     const want = _v2.copy(target).addScaledVector(_d, -T.camDist); want.y += T.camH * 0.35;
