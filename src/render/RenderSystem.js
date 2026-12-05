@@ -609,8 +609,8 @@ export default class RenderSystem {
       ao: p.ssao,
       fog: p.volumetricFog,
       rays: p.volumetricFog,
-      raySteps: highEnd ? 40 : 24,
-      aoSamples: 12,
+      raySteps: p.raySteps || (highEnd ? 40 : 24),
+      aoSamples: p.aoSamples || 12,
       cloudShadows: !!p.volumetricFog,
     });
     this.shared.depthTexture = world.depthTexture;

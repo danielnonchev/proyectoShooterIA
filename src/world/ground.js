@@ -7,8 +7,10 @@ import { HF_HALF, HF_N } from './layout.js';
 import { mulberry32 } from '../core/noise.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const MAX = 9000;
-const RANGE = 44;
+// Misma densidad que antes (~4,6 por m²) en un cuadrado menor: más allá de ~18 m las piedras ocupan
+// menos de un píxel y solo gastaban vértices.
+const MAX = 6000;
+const RANGE = 36;
 
 /** GLSL: altura de la malla del terreno (paso 2 m, misma triangulación que buildNearTerrain) desde la textura de 1 m. */
 export const GLSL_TERRAIN_H = /* glsl */`
@@ -161,12 +163,12 @@ export class GroundDebris {
     for (const f of this.fields) this.group.add(f.mesh);
   }
 
-  /** Escala por calidad: grassDensity 0.1 (baja) → ~1350 de cada; 1 (ultra) → 9000. */
+  /** Escala por calidad: grassDensity 0.1 (baja) → ~900 de cada; 1 (ultra) → 6000. */
   setDensity(d) {
     const k = Math.min(1, Math.max(0.15, d * 1.1));
     for (const f of this.fields) {
       f.geo.instanceCount = Math.round(MAX * k);
-      f.uniforms.uRadius.value = d > 0.6 ? 28 : d > 0.3 ? 24 : 18;
+      f.uniforms.uRadius.value = d > 0.6 ? 18 : d > 0.3 ? 16 : 13;
     }
   }
 

@@ -17,14 +17,17 @@ export const QUALITY_PRESETS = {
     grassDensity: 0.5, treeCount: 220, drawDistance: 380,
     maxParticles: 3000, maxDecals: 150, maxDebris: 80, aiPerTeam: 8,
   },
+  // Alta: mapa de sombras de 2048 (7 cm por texel a 120 m; 4096 gastaba 64 MB de VRAM y no se notaba),
+  // GTAO con 8 muestras y resolución dinámica suave como red de seguridad si la GPU no llega.
   high: {
-    pixelRatio: 1.0, shadows: true, shadowMapSize: 4096, shadowDistance: 120,
+    pixelRatio: 1.0, dynamicResolution: true, minRenderScale: 0.85, shadows: true, shadowMapSize: 2048, shadowDistance: 120,
+    aoSamples: 8, raySteps: 32,
     ssao: true, bloom: true, dof: true, motionBlur: false, volumetricFog: true, smaa: true,
     grassDensity: 0.8, treeCount: 320, drawDistance: 500,
     maxParticles: 5000, maxDecals: 250, maxDebris: 140, aiPerTeam: 10,
   },
   ultra: {
-    pixelRatio: 1.25, shadows: true, shadowMapSize: 4096, shadowDistance: 160,
+    pixelRatio: 1.25, dynamicResolution: true, minRenderScale: 0.9, aoSamples: 12, raySteps: 40, shadows: true, shadowMapSize: 4096, shadowDistance: 160,
     ssao: true, bloom: true, dof: true, motionBlur: true, volumetricFog: true, smaa: true,
     grassDensity: 1.0, treeCount: 420, drawDistance: 650,
     maxParticles: 8000, maxDecals: 400, maxDebris: 220, aiPerTeam: 12,
@@ -83,6 +86,10 @@ export class Config {
     this.musicVolume = 0.4;
     this.sfxVolume = 1.0;
 
+    // Rendimiento: tope de FPS en partida (0 = sin límite). 60 por defecto para no gastar GPU de más
+    // en monitores de 120-165 Hz; en menús, pausa y sin foco el bucle baja solo a 30/20.
+    this.fpsLimit = 60;
+
     this.debug = false;
 
     this._load();
@@ -108,6 +115,7 @@ export class Config {
       localStorage.setItem('fda-settings', JSON.stringify({
         quality: this.quality, fov: this.fov, mouseSensitivity: this.mouseSensitivity, invertY: this.invertY,
         masterVolume: this.masterVolume, musicVolume: this.musicVolume, sfxVolume: this.sfxVolume,
+        fpsLimit: this.fpsLimit,
       }));
     } catch { /* almacenamiento no disponible */ }
   }
@@ -125,7 +133,7 @@ export class Config {
         return;
       }
       if (QUALITY_PRESETS[s.quality]) { this.quality = s.quality; this.preset = { ...QUALITY_PRESETS[s.quality] }; }
-      for (const k of ['fov', 'mouseSensitivity', 'invertY', 'masterVolume', 'musicVolume', 'sfxVolume']) {
+      for (const k of ['fov', 'mouseSensitivity', 'invertY', 'masterVolume', 'musicVolume', 'sfxVolume', 'fpsLimit']) {
         if (s[k] !== undefined) this[k] = s[k];
       }
     } catch { /* ignorar */ }

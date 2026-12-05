@@ -22,6 +22,7 @@ function envPicker() {
 }
 
 const QUALITIES = [['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta'], ['ultra', 'Ultra']];
+const FPS_LIMITS = [[30, '30'], [60, '60'], [120, '120'], [0, 'Sin límite']];
 const SENS_K = 0.0004; // sensibilidad visible (1..15) * SENS_K = radianes/píxel
 
 const CONTROLS = [
@@ -71,6 +72,12 @@ export class OptionsPanel {
       return b;
     });
 
+    this.fpsBtns = FPS_LIMITS.map(([v, label]) => {
+      const b = h('button.seg.interactive', { type: 'button', 'data-fps': String(v) }, label);
+      b.addEventListener('click', () => { c.set('fpsLimit', v); this.refresh(); });
+      return b;
+    });
+
     const slider = (label, min, max, step, get, set, fmt) => {
       const input = h('input.range.interactive', { type: 'range', min, max, step });
       const val = h('span.opt-val');
@@ -110,6 +117,8 @@ export class OptionsPanel {
         h('div.opt-section', 'GRÁFICOS'),
         h('div.opt-row', h('span.opt-label', 'Calidad'), h('div.opt-ctl.segs', ...this.qualityBtns)),
         h('div.opt-note', 'Sombras, post-procesado y vegetación se aplican al momento; el número de soldados, en la próxima partida.'),
+        h('div.opt-row', h('span.opt-label', 'Límite de FPS'), h('div.opt-ctl.segs', ...this.fpsBtns)),
+        h('div.opt-note', 'Limitar los FPS reduce el consumo, el calor y el ruido del ventilador. En menús y con la ventana en segundo plano el juego baja solo a 30/20 FPS.'),
         fps,
         h('div.opt-section', 'CONTROL'),
         fov, sens, inv,
@@ -120,6 +129,7 @@ export class OptionsPanel {
 
   refresh() {
     for (const b of this.qualityBtns) b.classList.toggle('active', b.dataset.q === this.ctx.config.quality);
+    for (const b of this.fpsBtns) b.classList.toggle('active', Number(b.dataset.fps) === (this.ctx.config.fpsLimit || 0));
     for (const r of this.rows) r._refresh?.();
   }
 

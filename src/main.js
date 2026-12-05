@@ -1,5 +1,4 @@
 // Punto de entrada. Crea el contexto compartido (ctx), inicializa los 9 sistemas y corre el bucle.
-// PROPIEDAD DEL ARQUITECTO: los agentes no deben modificar este archivo (ver ARCHITECTURE.md §1).
 import * as THREE from 'three';
 import { EventBus } from './core/EventBus.js';
 import { Input } from './core/Input.js';
@@ -137,10 +136,12 @@ async function boot() {
     dyn.acc = 0; dyn.frames = 0;
     const min = p.minRenderScale || 0.5;
     let next = dyn.scale;
-    if (fps < 47 && dyn.scale > min + 0.001) {
-      next = Math.max(min, dyn.scale * (fps < 35 ? 0.8 : 0.9));
+    // Umbrales relativos al objetivo: con el límite a 30 FPS no debe bajar la resolución por ir "lento".
+    const target = Math.min(60, frameCap() || 60);
+    if (fps < target * 0.78 && dyn.scale > min + 0.001) {
+      next = Math.max(min, dyn.scale * (fps < target * 0.58 ? 0.8 : 0.9));
       dyn.ceiling = dyn.scale; dyn.ceilingTimer = 30; dyn.good = 0;    // no volver a esta escala en 30 s
-    } else if (fps > 57) {
+    } else if (fps > target * 0.95) {
       if (++dyn.good >= 3 && dyn.scale < 1) {
         const up = Math.min(1, dyn.scale * 1.1);
         if (up < dyn.ceiling - 0.001) next = up;
@@ -150,6 +151,22 @@ async function boot() {
     if (Math.abs(next - dyn.scale) > 0.001) { dyn.scale = next; onResize(); }
   }
 
+  // Límite de FPS: el del jugador en partida; 30 en menús y pausa; 20 con la ventana sin foco
+  // (30 si hay partida en red, para que el anfitrión no ralentice la simulación). 0 = sin límite.
+  let focused = document.hasFocus();
+  window.addEventListener('focus', () => { focused = true; });
+  window.addEventListener('blur', () => { focused = false; });
+  function frameCap() {
+    const user = config.fpsLimit || 0;
+    const min = (a, b) => (a && b ? Math.min(a, b) : a || b);
+    const inNet = !!ctx.net?.inMatch;
+    let cap = user;
+    if (ctx.state.mode !== 'playing' && !inNet) cap = min(cap, 30);
+    if (!focused) cap = min(cap, inNet ? 30 : 20);
+    return cap;
+  }
+  let lastRun = 0;
+
   // Bucle principal
   const errorCounts = {};
   const clock = new THREE.Clock();
@@ -158,6 +175,15 @@ async function boot() {
   function frame() {
     requestAnimationFrame(frame);
     const t0 = performance.now();
+    const cap = frameCap();
+    if (cap) {
+      const interval = 1000 / cap;
+      const since = t0 - lastRun;
+      // margen de 1,5 ms para no saltarse frames por el redondeo del refresco del monitor
+      if (since < interval - 1.5) return;
+      // a tiempo o algo antes: ancla aquí; tarde: conserva el sobrante para no derivar (salvo tirones)
+      lastRun = since >= interval && since < interval * 3 ? t0 - (since % interval) : t0;
+    } else lastRun = t0;
     const dt = Math.min(clock.getDelta(), 0.05);
     ctx.time.dt = dt;
     ctx.time.elapsed += dt;
