@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env*
+.claude_session_backup/
+.claude/settings.local.json
+textoEnCasa.txt

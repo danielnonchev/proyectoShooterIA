@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frente de Acero</title>
+  <link rel="stylesheet" href="/src/core/base.css" />
+</head>
+<body>
+  <!-- Canvas WebGL -->
+  <div id="game-root"></div>
+  <!-- Capa de interfaz (propiedad del agente de UI: src/ui/) -->
+  <div id="ui-root"></div>
+  <!-- Pantalla de carga (main.js la actualiza; UI puede reestilizarla vía CSS) -->
+  <div id="loading">
+    <div class="loading-title">FRENTE DE ACERO</div>
+    <div id="loading-bar"><div id="loading-bar-fill"></div></div>
+    <div id="loading-text">Iniciando…</div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

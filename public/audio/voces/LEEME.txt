@@ -1,0 +1,51 @@
+VOCES DEL JUEGO (ElevenLabs)
+============================
+
+Pon aquí los archivos .mp3. Nombre: categoria_numero.mp3
+Si grabas la misma frase con varias voces, añade una letra: contacto_1_a.mp3, contacto_1_b.mp3, contacto_1_c.mp3
+Clips de menos de 2 segundos, sin silencio al principio. El efecto de radio lo pone el juego.
+
+contacto_1      ¡Contacto!
+contacto_2      ¡Enemigo a la vista!
+contacto_3      ¡Hostiles al frente!
+contacto_4      ¡Los tengo!
+
+recarga_1       ¡Recargando!
+recarga_2       ¡Cambio de cargador!
+recarga_3       ¡Cubridme, recargo!
+
+granada_1       ¡Granada fuera!
+granada_2       ¡Granada!
+granada_3       ¡Cuidado, granada!
+
+flanqueo_1      ¡Flanqueando!
+flanqueo_2      ¡Voy por el lado!
+
+cobertura_1     ¡A cubierto!
+cobertura_2     ¡Fuego de supresión!
+cobertura_3     ¡Agachaos!
+
+herido_1        ¡Me han dado!
+herido_2        ¡Estoy herido!
+herido_3        (quejido corto)
+
+baja_aliada_1   ¡Hombre abajo!
+baja_aliada_2   ¡Han caído!
+
+capturando_1    ¡Tomando el punto!
+capturando_2    ¡Capturando bandera!
+
+capturado_1     ¡Punto asegurado!
+capturado_2     ¡Bandera nuestra!
+
+baja_enemiga_1  ¡Enemigo abatido!
+baja_enemiga_2  ¡Uno menos!
+
+NARRADOR (una sola voz seria, sin radio)
+narrador_1      Hemos capturado la bandera
+narrador_2      Hemos perdido la bandera
+narrador_3      Nos quedan pocos refuerzos
+narrador_4      Al enemigo le quedan pocos refuerzos
+narrador_5      Victoria
+narrador_6      Derrota
+narrador_7      ¡Artillería entrante! ¡A cubierto!

@@ -1,0 +1,26 @@
+// Despliegue en Cloudflare (Workers con assets estáticos: mismo panel "Workers & Pages").
+// Pages no puede alojar Durable Objects, que son los que mantienen las salas en tiempo real,
+// así que el juego y la API van juntos en un único Worker. Despliegue: `npm run deploy`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "frente-de-acero",
+  "main": "server/worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LOBBIES", "class_name": "LobbyDirectory" },
+      { "name": "ROOMS", "class_name": "LobbyRoom" }
+    ]
+  },
+  // El plan gratuito exige Durable Objects con almacenamiento SQLite.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LobbyDirectory", "LobbyRoom"] }
+  ],
+  "observability": { "enabled": true }
+}
