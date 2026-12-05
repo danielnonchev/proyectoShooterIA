@@ -21,6 +21,9 @@ const BULLET_DAMAGE = { wood: 9 };
 // Mampostería por bloques (userData.structural): radio estructural reducido → boquete donde estalla.
 const STRUCT_RADIUS = 0.34;   // fracción del radio de la explosión
 const STRUCT_MAT = { brick: 1, rock: 0.8, concrete: 0.85, wood: 1.6 };
+// Estructuras pesadas (userData.heavy = {hp, max}: puente…): un fondo de vida compartido por varias piezas que sólo
+// gastan los explosivos, con peso según el tamaño de la carga. Al agotarse se destruye la pieza más cercana.
+const HEAVY_WEIGHT = { large: 1, medium: 0.45, small: 0.2 };
 
 const _c = new THREE.Vector3();
 const _size = new THREE.Vector3();
@@ -79,11 +82,17 @@ export class Destruction {
 
   _applyList(list, pos, radius, damage, e) {
     const { physics } = this.fx;
+    let heavy = null, heavyF = 0;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       if (!c.destructible || !physics.getStatic(c.id)) continue;
       c.box.clampPoint(pos, _p);
       const dist = _p.distanceTo(pos);
+      if (c.userData?.heavy) {
+        const f = 1 - dist / radius;
+        if (f > heavyF) { heavyF = f; heavy = c; }
+        continue;
+      }
       if (c.userData?.structural) {
         const rs = Math.max(2.2, radius * STRUCT_RADIUS) * (c.material === 'wood' ? 1.3 : 1);
         const fs = 1 - dist / rs;
@@ -99,6 +108,56 @@ export class Destruction {
       const dmg = Math.max(damage, 60) * (0.3 + 0.7 * f) * (explosive ? 2 : factor);
       c.health -= dmg;
       if (c.health <= 0) this.destroy(c, pos, f, { source: e.source ?? null, team: e.team ?? null, cause: 'explosion' });
+    }
+    if (heavy) this._heavyHit(heavy, pos, heavyF, damage, e);
+  }
+
+  /** Daño a una estructura pesada: una vez por explosión (la pieza más cercana), acumulado en el fondo común. */
+  _heavyHit(c, pos, f, damage, e) {
+    const pool = c.userData.heavy;
+    if (!pool || pool.hp <= 0) return;
+    const w = e.artillery ? 1.15 : e.tankShell ? 1 : (HEAVY_WEIGHT[e.size] ?? 0.45);
+    pool.hp -= damage * (0.25 + 0.75 * f * f) * w;
+    // aviso visual: polvo y cascotes que se desprenden donde ha pegado
+    c.box.clampPoint(pos, _p);
+    this.dustBurst(_p, 1.2 + 1.5 * f, SURFACE_COLORS[c.material] || SURFACE_COLORS.concrete, Math.round(4 + 8 * f));
+    this.fx.bus.emit('destructible:heavyDamaged', { id: c.id, kind: pool.kind || 'heavy', hp: Math.max(0, pool.hp), max: pool.max, position: _p.clone() });
+    if (pool.hp <= 0) this.destroy(c, pos, Math.max(0.4, f), { source: e.source ?? null, team: e.team ?? null, cause: 'explosion' });
+  }
+
+  /**
+   * Nube de polvo y cascotes pequeños sin destruir nada (golpes a estructuras pesadas, derrumbes, impacto de la
+   * aguja). center: Vector3; size: metros; tone: [r,g,b]; n: nubes de polvo aproximadas.
+   */
+  dustBurst(center, size = 2, tone = SURFACE_COLORS.concrete, n = 10, opts = {}) {
+    const fx = this.fx;
+    const lod = Math.max(0.3, fx.lod(center, 400));
+    const ground = opts.ground ?? fx.physics.getHeightAt(center.x, center.z);
+    const nd = Math.max(2, Math.round(n * lod));
+    for (let i = 0; i < nd; i++) {
+      resetP();
+      P.x = center.x + rnd(-0.5, 0.5) * size; P.y = Math.max(ground + 0.2, center.y + rnd(-0.3, 0.5) * size); P.z = center.z + rnd(-0.5, 0.5) * size;
+      const sp = opts.spread ?? 1.6;
+      P.vx = rnd(-sp, sp); P.vy = rnd(0.4, 2.4) * (opts.rise ?? 1); P.vz = rnd(-sp, sp);
+      P.frame = Math.random() < 0.4 ? F.DUST : SMOKES[(Math.random() * 6) | 0];
+      const s0 = Math.min(4, 0.6 + size * 0.35);
+      P.size0 = s0 * rnd(0.8, 1.3); P.size1 = s0 * rnd(2.6, 3.8); P.life = rnd(4, 8) * (opts.life ?? 1);
+      const sh = rnd(0.85, 1.1);
+      P.r0 = tone[0] * sh; P.g0 = tone[1] * sh; P.b0 = tone[2] * sh;
+      P.lit = 1; P.alpha = rnd(0.55, 0.85); P.drag = 1.1; P.grav = 0.18; P.wind = 0.5; P.turb = 0.5;
+      P.rot = rnd(0, 6.28); P.rotV = rnd(-0.2, 0.2); P.fadeIn = 0.03; P.fadeOut = 0.5; P.sizePow = 3; P.ground = ground;
+      fx.particles.spawn(P);
+    }
+    for (let i = 0, m = Math.round(nd * 1.2); i < m; i++) {
+      resetP();
+      P.x = center.x + rnd(-0.5, 0.5) * size; P.y = center.y + rnd(-0.2, 0.4) * size; P.z = center.z + rnd(-0.5, 0.5) * size;
+      P.vx = rnd(-2.5, 2.5); P.vy = rnd(0, 3); P.vz = rnd(-2.5, 2.5);
+      P.frame = F.CHUNK; P.size0 = P.size1 = rnd(0.05, 0.14);
+      P.life = rnd(1.5, 3); const sh = rnd(0.55, 0.9);
+      P.r0 = tone[0] * sh; P.g0 = tone[1] * sh; P.b0 = tone[2] * sh; P.lit = 1;
+      P.grav = -9.8; P.drag = 0.2; P.rot = rnd(0, 6.28); P.rotV = rnd(-10, 10); P.fadeIn = 0.001; P.fadeOut = 0.85;
+      P.ground = ground; P.bounce = -1;
+      fx.particles.spawn(P);
     }
   }
 

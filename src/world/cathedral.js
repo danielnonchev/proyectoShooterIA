@@ -295,16 +295,19 @@ export function buildCathedral(W, C) {
     for (const w of ws) for (let i = 0; i < w.nu; i++) { const k = w.idx(i, w.nv - 1); if (w.alive[k] && (!filter || filter(w, i))) sup.push({ wall: w, k }); }
     return sup;
   };
-  const solidPiece = (mesh, sup, box, health = 220) => {
+  const solidPiece = (mesh, sup, box, health = 220, onGone = null) => {
     W.scene.add(mesh); W.meshes.push(mesh);
     mesh.castShadow = mesh.receiveShadow = true;
     const pc = M.piece(sup);
-    pc.id = W.physics.addStatic({ box, material: 'rock', destructible: true, health, object: mesh, userData: { structural: true, onDestroyed: () => { mesh.visible = false; M.pieceGone(pc); } } });
+    // onGone(c): la aguja del campanario no se oculta, se cae (collapse.js); suelta c.object para que Destruction no la esconda
+    const gone = (c) => { if (onGone) { if (c) c.object = null; onGone(c); } else mesh.visible = false; M.pieceGone(pc); };
+    pc.id = W.physics.addStatic({ box, material: 'rock', destructible: true, health, object: mesh, userData: { structural: true, onDestroyed: gone } });
     W.colliders.push(pc.id);
     return pc;
   };
   for (const T of towers) {
     const yT = T.yTop, rS = 2.6, hS = 13;
+    const belfryTower = T === towers[0]; // torre norte: la del campanario (se puede derrumbar)
     const g = new THREE.Group();
     const spire = new THREE.Mesh(new THREE.ConeGeometry(rS, hS, 8, 1), mats.slate);
     spire.position.y = hS / 2 + 1.4; spire.rotation.y = Math.PI / 8;
@@ -324,7 +327,8 @@ export function buildCathedral(W, C) {
     }
     g.position.set(T.x, yT, T.z);
     const box = new THREE.Box3(new THREE.Vector3(T.x - rS, yT, T.z - rS), new THREE.Vector3(T.x + rS, yT + hS * 0.6, T.z + rS));
-    const pc = solidPiece(g, topCells(T.walls), box, 300);
+    const pc = solidPiece(g, topCells(T.walls), box, 300, belfryTower ? (c) => W.towerCollapse?.spireHit(c) : null);
+    if (belfryTower) T.spire = { group: g, piece: pc, rS, hS };
     // pináculos de las esquinas de la torre
     for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const px = T.x + dx * (TW / 2 - 0.45), pz = T.z + dz * (TW / 2 - 0.45);
@@ -382,7 +386,18 @@ export function buildCathedral(W, C) {
 
   // ── Campanario accesible: escalera de caracol en la torre norte hasta el cuerpo de campanas ──
   // (alféizar de los ventanales a 1 m del forjado: se dispara de pie y se cubre agachado)
+  // Se apuntan todas las piezas que añade (peldaños, forjado, vigas, campana) para retirarlas si se derrumba la torre.
+  const lens = new Map();
+  for (const b of W.batches.map.values()) lens.set(b, b.items.length);
   buildBelfry(W, { x0: X0 + TT, x1: X0 + TW - TT, z0: nz0 - TW + TT, z1: nz0 - TT }, yF, yF + 17.6);
+  const belfryRefs = [];
+  for (const b of W.batches.map.values()) for (let i = lens.get(b) ?? 0; i < b.items.length; i++) belfryRefs.push({ batch: b, index: i });
+  const NT0 = towers[0];
+  W.cathedralTower = {
+    walls: NT0.walls, spire: NT0.spire, belfry: belfryRefs, x: NT0.x, z: NT0.z, half: TW / 2, yF, yTop: NT0.yTop,
+    // cae hacia la plaza (oeste), algo hacia el norte para no tapar la portada
+    fall: { x: -0.97, z: -0.24 },
+  };
 
   W.hf.markFootprint(X0 - 3, TZ0, XA + R, TZ1, 255, 1.2);
   return { walls, yF };

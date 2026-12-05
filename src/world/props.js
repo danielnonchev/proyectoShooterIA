@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/noise.js';
 import { aabbFor } from './instancing.js';
 import { addBox } from './structures.js';
+import { makeHedgeGeo, hedgeMaterial } from './hedge.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 
@@ -22,7 +23,7 @@ export function xform(g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy
 export function merge(parts) { return mergeGeometries(parts.map(clean), false); }
 
 // ───────────── Plantillas de geometría ─────────────
-function makeSandbagWall(rows, bagsPerRow = 4, seed = 5) {
+export function makeSandbagWall(rows, bagsPerRow = 4, seed = 5) {
   const rand = mulberry32(seed);
   const parts = [];
   const bw = 0.5, bh = 0.2, bd = 0.3;
@@ -115,28 +116,8 @@ function makeRockGeo(seed) {
   return g;
 }
 
-/** Seto de 2,4 m: matas abultadas fusionadas (el borde se solapa con el tramo vecino). */
-function makeHedgeGeo(seed) {
-  const rand = mulberry32(seed);
-  const parts = [];
-  for (let i = 0; i < 6; i++) {
-    const g = new THREE.IcosahedronGeometry(1, 0);
-    // normales esféricas (sombreado suave aunque la malla sea de 20 caras: barato en calidad baja)
-    const p = g.attributes.position, nr = g.attributes.normal;
-    for (let k = 0; k < p.count; k++) {
-      const x = p.getX(k), y = p.getY(k), z = p.getZ(k), l = Math.hypot(x, y, z) || 1;
-      nr.setXYZ(k, x / l, y / l, z / l);
-    }
-    const r = 0.62 + rand() * 0.2;
-    parts.push(xform(g, -1.1 + i * 0.44 + (rand() - 0.5) * 0.12, 0.62 + rand() * 0.35, (rand() - 0.5) * 0.15, 0, rand() * 3, 0, r * 1.05, r * 1.25, r * 0.85));
-  }
-  const g = merge(parts);
-  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2.5, uv.getY(i) * 2.5);
-  return g;
-}
-
 /** Carro de madera volcado de costado (largo en Z, apoyado en el suelo). */
-function makeCartGeo() {
+export function makeCartGeo() {
   const B = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => xform(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
   const P = [
     B(1.7, 0.1, 3.0, 0, 0.9, 0), B(0.08, 0.55, 3.0, -0.85, 1.22, 0), B(0.08, 0.55, 3.0, 0.85, 1.22, 0),
@@ -201,7 +182,7 @@ function makeContainerGeo() {
 }
 
 // ───────────── Vehículos ─────────────
-function vehicleParts(M, type) {
+export function vehicleParts(M, type) {
   const box = (w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0) => ({ geo: xform(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz), mat });
   const cyl = (rt, rb, h, x, y, z, mat, rx = 0, ry = 0, rz = 0, seg = 14) => ({ geo: xform(new THREE.CylinderGeometry(rt, rb, h, seg), x, y, z, rx, ry, rz), mat });
   const wheel = (x, y, z, r, wd) => cyl(r, r, wd, x, y, z, 'tire', 0, 0, Math.PI / 2, 14);
@@ -355,10 +336,10 @@ export function createProps(W) {
 
   // ───── Tierra de nadie: setos, pajares, pacas, carros, alambradas, troncos ─────
   // Lotes con prefijo "deco": en calidad baja no proyectan sombra (ver WorldSystem DETAIL_SHADOW_RE).
-  const hedgeMat = lazy('hedgeMat', () => new THREE.MeshStandardMaterial({ color: 0x9cbc58, map: M.hay.map, normalMap: M.hay.normalMap, roughness: 1 }));
-  /** Seto: tramo de 2,4 m (cobertura alta, la cortan balas y explosiones). */
+  /** Seto: tramo de 2,4 m (cobertura alta, la cortan balas y explosiones). Dos variantes de forma según la posición. */
   props.hedge = (x, z, yaw) => {
-    const b = W.batches.get('decoHedge', () => makeHedgeGeo(77), hedgeMat, { name: 'decoHedge' });
+    const v = (Math.floor(x * 0.37) + Math.floor(z * 0.41)) & 1;
+    const b = W.batches.get('decoHedge' + v, () => makeHedgeGeo(77 + v * 14), hedgeMaterial(), { name: 'decoHedge' + v });
     const sy = 0.85 + rand() * 0.25;
     b.add({ x, y: W.H(x, z) - 0.15, z, yaw: yaw + (rand() < 0.5 ? 0 : Math.PI), sx: 1, sy, sz: 0.9 + rand() * 0.2,
       color: [0xffffff, 0xe8f0d8, 0xd8e4c0, 0xf0e8d0][Math.floor(rand() * 4)],

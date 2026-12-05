@@ -391,6 +391,31 @@ export class Heightfield {
     };
   }
 
+  /**
+   * Cráter añadido después de construir (warzone.js): mismo perfil que los de build() y marca de barro y quemado.
+   * Llamar antes de crear la malla del terreno, la textura de alturas y la hierba.
+   */
+  addCrater(x, z, r, depth) {
+    const N = HF_N, H = this.heights, A = this.splatA, B = this.splatB;
+    const R = Math.ceil(r * 2.2);
+    const cx = Math.round(x + HF_HALF), cz = Math.round(z + HF_HALF);
+    for (let iz = Math.max(0, cz - R); iz <= Math.min(N - 1, cz + R); iz++) {
+      for (let ix = Math.max(0, cx - R); ix <= Math.min(N - 1, cx + R); ix++) {
+        const dx = ix - HF_HALF - x, dz = iz - HF_HALF - z;
+        const q = Math.sqrt(dx * dx + dz * dz) / r;
+        if (q > 2.2) continue;
+        const idx = iz * N + ix, o = idx * 4;
+        let dh = depth * 0.32 * Math.exp(-((q - 1) * (q - 1)) / 0.12);
+        if (q < 1) dh -= depth * (1 - q * q);
+        H[idx] += dh;
+        A[o + 2] = Math.max(A[o + 2], 255 * 0.85 * (1 - smoothstep(0.45, 0.95, q)));
+        B[o + 1] = Math.max(B[o + 1], 255 * (1 - smoothstep(0.7, 2.0, q)));
+        B[o] = Math.min(B[o], 255 * smoothstep(0.6, 1.4, q)); // sin trigo dentro del cráter
+      }
+    }
+    this.craters.push({ x, z, r, depth, late: true });
+  }
+
   /** Marca una huella rectangular (alineada a ejes) como pisada/sin hierba en splatB.A. */
   markFootprint(x0, z0, x1, z1, value = 255, pad = 0.6) {
     const N = HF_N, B = this.splatB;
