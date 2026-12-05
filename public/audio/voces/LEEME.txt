@@ -4,6 +4,8 @@ VOCES DEL JUEGO (ElevenLabs)
 Pon aquí los archivos .mp3. Nombre: categoria_numero.mp3
 Si grabas la misma frase con varias voces, añade una letra: contacto_1_a.mp3, contacto_1_b.mp3, contacto_1_c.mp3
 Clips de menos de 2 segundos, sin silencio al principio. El efecto de radio lo pone el juego.
+El juego detecta los archivos solo (al arrancar o al hacer npm run deploy). Si una categoría
+no tiene archivo, se usa la voz sintética de siempre. Puedes ir añadiéndolos poco a poco.
 
 contacto_1      ¡Contacto!
 contacto_2      ¡Enemigo a la vista!

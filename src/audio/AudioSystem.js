@@ -21,6 +21,7 @@ import { SoundBuilder, rnd, clamp, smooth } from './SoundBuilder.js';
 import { weaponClass } from './sfxWeapons.js';
 import { Ambience } from './Ambience.js';
 import { Music } from './Music.js';
+import { VoiceLines, CALLOUT_CATEGORY } from './VoiceLines.js';
 
 const SPEED_OF_SOUND = 343;
 const MODE_MIX = {
@@ -217,6 +218,9 @@ export default class AudioSystem {
     this.ambience.start();
     this.music = new Music(this);
     this.music.start();
+    // Voces grabadas (si hay archivos en public/audio/voces)
+    this.voices = new VoiceLines(this);
+    this.voices.preload();
     this._mode = null;
     this._applyMode(this.ctx.state.mode);
   }
@@ -238,6 +242,10 @@ export default class AudioSystem {
     if (mode !== this._mode) this._applyMode(mode);
 
     this._updateHeartbeat(now, mode);
+    if (this.voices && mode === 'playing') {
+      const g = this.ctx.systems.game;
+      if (g?.matchActive) this.voices.checkTickets(g.tickets, this.ctx.config.ticketsPerTeam, this.ctx.systems.player?.entity?.team || 'blue');
+    }
     if (this._tin && now > this._tin.b.end + 0.1) { this._tin.b.dispose(); this._tin = null; }
 
     this._acTimer = (this._acTimer || 0) - dt;
@@ -534,6 +542,7 @@ export default class AudioSystem {
 
   _onMatchStart() {
     this.unlock();
+    this.voices?.resetMatch();
     this.clearDeafness(0.2);
     this._applyMode('playing');
   }
@@ -541,6 +550,7 @@ export default class AudioSystem {
   _onMatchEnd(e) {
     const win = e.winner === (this.ctx.systems.player?.entity?.team || 'blue');
     this.play(win ? 'matchWin' : 'matchLose', { force: true });
+    this.voices?.narrator(win ? 'win' : 'lose');
   }
 
   _updateHeartbeat(now, mode) {
@@ -658,6 +668,9 @@ export default class AudioSystem {
   _onArtilleryIncoming(e) {
     if (!e || !e.position || this.ctx.state.mode !== 'playing') return;
     this.play('radioAlert', { force: true });
+    // Narrador solo si la zona de impacto nos pilla cerca
+    const L = this.listenerPos;
+    if (Math.hypot(e.position.x - L.x, e.position.z - L.z) < (e.radius || 20) + 25) this.voices?.narrator('artillery');
     // De vez en cuando suena la sirena del campanario del pueblo
     const now = this.ac ? this.ac.currentTime : 0;
     if (now - (this._lastSiren || -1e9) > 150 && Math.random() < 0.6) {
@@ -735,6 +748,7 @@ export default class AudioSystem {
 
   _onKilled(e) {
     if (!e) return;
+    this._killCallout(e);
     if (e.killer && e.killer.isPlayer && e.victim !== e.killer) {
       this.play('kill', { headshot: !!e.headshot, at: 0.07, force: true });
     }
@@ -743,9 +757,28 @@ export default class AudioSystem {
   _onFlagCaptured(e) {
     if (!e) return;
     const mine = this.ctx.systems.player?.entity?.team || 'blue';
+    if (e.team === mine) this.voices?.narrator('flagWon');
+    else if (e.team && e.prevOwner === mine) this.voices?.narrator('flagLost');
     if (e.team === mine) this.play('flagCaptured', { force: true });
     else if (e.team) this.play('flagLost', { force: true, volume: e.prevOwner === mine ? 1 : 0.7 });
     else this.play('flagNeutral', { force: true });
+  }
+
+  /** "¡Hombre abajo!" / "¡Enemigo abatido!" por radio de un aliado cercano (si hay grabaciones). */
+  _killCallout(e) {
+    const V = this.voices, ac = this.ac;
+    if (!V || !ac || !e.victim) return;
+    const mine = this.ctx.systems.player?.entity?.team || 'blue';
+    const now = ac.currentTime;
+    if (now - this._lastCallout < 1.3) return;
+    const L = this.listenerPos;
+    const near = (p) => p && Math.hypot(p.x - L.x, p.z - L.z) < 90;
+    const k = e.killer;
+    if (e.victim.team === mine && !e.victim.isPlayer && near(e.victim.position) && Math.random() < 0.35) {
+      if (V.soldier('baja_aliada', { soldier: { id: `ally${Math.floor(now / 20)}` }, radio: true })) this._lastCallout = now;
+    } else if (k && !k.isPlayer && k.team === mine && e.victim.team !== mine && near(k.position) && Math.random() < 0.3) {
+      if (V.soldier('baja_enemiga', { soldier: k, radio: true })) this._lastCallout = now;
+    }
   }
 
   _onCallout(e) {
@@ -762,10 +795,12 @@ export default class AudioSystem {
     let id = null;
     if (s.team === mine) {
       if (d > 160) return;
+      if (this.voices?.soldier(CALLOUT_CATEGORY[e.kind], { soldier: s, radio: true })) { this._lastCallout = now; return; }
       id = this.play('callout', { radio: true, urgent, voicePitch, volume: 0.55 });
     } else {
       if (d > 70) return;
       const p = this._va.copy(s.position); p.y += 1.6;
+      if (this.voices?.soldier(CALLOUT_CATEGORY[e.kind], { soldier: s, position: p })) { this._lastCallout = now; return; }
       id = this.play('callout', { position: p, radio: false, urgent, voicePitch, volume: 1, owner: s });
     }
     if (id != null) this._lastCallout = now;
