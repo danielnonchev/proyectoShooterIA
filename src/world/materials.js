@@ -25,6 +25,7 @@ export function makeTexture(arr, w, h, { srgb = false, repeat = true, mips = tru
 export const AGING = {
   uAgeNoise: { value: null },    // genMacroNoise (se crea en WorldMaterials.create)
   uAgeHeight: { value: null },   // heightmap del mundo (lo asigna Nature, que lo recibe de WorldSystem)
+  enabled: true,                 // false → los materiales se recompilan sin el envejecimiento (ver setAgingEnabled)
   uAgeAmount: { value: 1 },      // 0 = fachadas limpias (comparar antes/después), 1 = envejecidas
 };
 const AG_KIND = { plaster: 0, brick: 1, stone: 2, concrete: 3, wood: 4 };
@@ -110,6 +111,12 @@ const AGING_FRAG = /* glsl */`
 }
 `;
 
+/** Activa/desactiva el envejecimiento en caliente (recompila los materiales de fachada). */
+export function setAgingEnabled(mats, on) {
+  AGING.enabled = !!on;
+  for (const k of ['brick', 'plaster', 'concrete', 'wood', 'stone']) if (mats[k]) mats[k].needsUpdate = true;
+}
+
 /** Parchea un material de fachada para envejecerlo (kind: plaster|brick|stone|concrete|wood). */
 function patchAging(shader, kind) {
   shader.uniforms.uAgeNoise = AGING.uAgeNoise;
@@ -154,7 +161,7 @@ export function patchWorldUV(mat, scale, aging = null) {
     }`);
     if (aging) patchAging(shader, aging);
   };
-  mat.customProgramCacheKey = () => 'worlduv' + scale + (aging || '');
+  mat.customProgramCacheKey = () => 'worlduv' + scale + (aging && AGING.enabled ? aging : '');
   return mat;
 }
 
