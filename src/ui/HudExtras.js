@@ -198,7 +198,7 @@ export class HudExtras {
       setText(this.vName, vs.name);
       this.vHpFill.style.transform = `scaleX(${vs.hp.toFixed(3)})`;
       this.vehicle.classList.toggle('low', vs.hp < 0.3);
-      setText(this.vSpeed, `${Math.round(vs.speed)} km/h`);
+      setText(this.vSpeed, vs.gear ? `${Math.round(vs.speed)} km/h · ${vs.gear === 'R' ? 'MARCHA ATRÁS' : `${vs.gear}.ª`}` : `${Math.round(vs.speed)} km/h`);
       setText(this.vGun, vs.gun || '');
       const key = vs.seats.map((x) => (x.me ? 'm' : x.taken ? 't' : 'f')).join('');
       if (key !== this._seatKey) {

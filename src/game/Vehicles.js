@@ -88,6 +88,7 @@ const SINK_TIME = 1.6;                 // últimos segundos: el pecio se hunde e
 const ENTER_RANGE = 3.6;
 const SEND_HZ = 15;
 const MG_HZ = 10;
+const BOT_SEND_HZ = 12;              // estado de los vehículos que conduce la IA (lo envía el anfitrión)
 const SEAT_KEYS = ['F1', 'F2', 'F3', 'F4'];
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
@@ -288,6 +289,8 @@ export class Vehicles {
     this._aim = new THREE.Vector3();
     this._engine = null;
     this._mgNext = 0;
+    this._botSendAcc = 0;
+    this._botMgAcc = 0;
     const { bus } = ctx;
     bus.on('game:matchStart', () => this._spawnAll());
     bus.on('game:mode', ({ mode }) => { if (mode === 'menu') this._clearAll(); if (mode !== 'playing') this._engineGain(0); });
@@ -582,6 +585,7 @@ export class Vehicles {
     return {
       name: v.T.name.toUpperCase(), hp: Math.max(0, v.hp / v.T.hp), speed: Math.abs(v.speed) * 3.6, gun, type: v.type, crippled,
       role: seat.role, seat: this.seat, seatName: seat.name, seats, crosshair: seat.role === 'gunner', overheat: v.mgLocked,
+      gear: v.T.wheeled ? (v.speed < -0.3 ? 'R' : String(v.gear + 1)) : null,
     };
   }
 
@@ -732,7 +736,7 @@ export class Vehicles {
     const s = v.seats[i];
     if (!s) return;
     if (s.ent && s.ent.inVehicle === v) { s.ent.inVehicle = null; s.ent.vehicleSeat = -1; }
-    s.net = null; s.ent = null;
+    s.net = null; s.ent = null; s.bot = false;
     if (i === 0) v.net = null;
     if (i === 1) v.mgNet = null;
     const f = v.mesh.figs[i];
@@ -793,7 +797,7 @@ export class Vehicles {
     }
   }
 
-  _fireMg(v, pe, P) {
+  _fireMg(v, pe, P, spreadMul = 1) {
     this._syncMg(v);
     const mz = v.mesh.mg.muzzle;
     mz.updateWorldMatrix(true, false);
@@ -805,12 +809,13 @@ export class Vehicles {
     v.shotN++;
     this.ctx.systems.weapons?.fireBullet?.({
       origin: o.clone(), direction: _d.clone(), owner: pe, team: pe.team, damage: MG.damage, weapon: MG.name,
-      speed: MG.speed, spread: MG.spread, tracer: v.shotN % MG.tracerEvery === 0, muzzlePosition: o.clone(),
+      speed: MG.speed, spread: MG.spread * spreadMul, tracer: v.shotN % MG.tracerEvery === 0, muzzlePosition: o.clone(),
       emitFire: true, skipCollider: v.colliderId, maxDistance: 700,
     });
     try { this.ctx.systems.effects?.spawnMuzzleFlash?.(o, _d, 1.1); } catch { /* */ }
     v.mgHeat += MG.heatPerShot;
-    if (v.mgHeat >= 1) { v.mgHeat = 1; v.mgLocked = true; this.ctx.bus.emit('weapon:dryfire', { weapon: MG.name }); }
+    if (v.mgHeat >= 1) { v.mgHeat = 1; v.mgLocked = true; if (pe?.isPlayer) this.ctx.bus.emit('weapon:dryfire', { weapon: MG.name }); }
+    if (!pe?.isPlayer) return;
     const pl = this.ctx.systems.player;
     pl.addCameraShake?.(0.06, 0.08);
     pl.addRecoil?.(0.0022, (Math.random() - 0.5) * 0.0024);
@@ -823,10 +828,16 @@ export class Vehicles {
     const thr = live ? (input.isDown('KeyW') ? 1 : 0) - (input.isDown('KeyS') ? 1 : 0) : 0;
     const steerIn = live ? (input.isDown('KeyA') ? 1 : 0) - (input.isDown('KeyD') ? 1 : 0) : 0;
     const hand = live && input.isDown('Space');
-    v.steer += (steerIn - v.steer) * Math.min(1, dt * (T.steerResp || 4));
     if (T.gun && live && input.mousePressed(2)) this._setSight(!this.sight);
+    this._simulate(v, dt, thr, steerIn, hand);
+    this._afterDrive(v, dt, live);
+  }
 
-    if (T.wheeled) { this._wheeledDrive(v, dt, thr, hand); this._afterDrive(v, dt, live); return; }
+  /** Un paso de simulación con mandos dados (jugador o IA): thr y steer en [-1, 1], hand = freno de mano. */
+  _simulate(v, dt, thr, steerIn, hand) {
+    const T = v.T;
+    v.steer += (steerIn - v.steer) * Math.min(1, dt * (T.steerResp || 4));
+    if (T.wheeled) { this._wheeledDrive(v, dt, thr, hand); return; }
 
     // Velocidad (orugas dañadas: tope a media velocidad)
     const crippled = T.armored && v.hp / T.hp < CRIPPLED_AT;
@@ -863,7 +874,6 @@ export class Vehicles {
     this._groundSnap(v, false, dt);
     this._ram(v);
     v.wheelSpin -= sp * dt / 0.42;
-    this._afterDrive(v, dt, live);
   }
 
   /** Torreta, cañón, colisionador, malla y posición del conductor (común a jeep y tanque). */
@@ -1209,7 +1219,7 @@ export class Vehicles {
     if (hitSpeed > 0) {
       v.speed *= hitSpeed > 4 ? 0.25 : 0.6;
       if (hitSpeed > 9 && !T.armored) this.damage(v, (hitSpeed - 9) * 22, v.driver, 'impact');
-      if (hitSpeed > 5) this.ctx.systems.player?.addCameraShake?.(Math.min(0.8, hitSpeed * 0.05), 0.35);
+      if (hitSpeed > 5 && v === this.current) this.ctx.systems.player?.addCameraShake?.(Math.min(0.8, hitSpeed * 0.05), 0.35);
     }
   }
 
@@ -1217,7 +1227,7 @@ export class Vehicles {
     const mat = c.material || '';
     const size = _v.subVectors(c.box.max, c.box.min);
     const vol = size.x * size.y * size.z;
-    if (!v.T.crush.includes(mat)) return false;
+    if (!v.T.crush.includes(mat) || c.userData?.heavy) return false;
     return v.T.armored ? vol < 70 : vol < 6;
   }
 
@@ -1257,7 +1267,7 @@ export class Vehicles {
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(v.mesh.muzzle.getWorldQuaternion(_q)).normalize();
     this._spawnShell(v, muzzle, dir, false);
     v.speed -= Math.cos(angDiff(v.turretYaw, v.yaw)) * 1.2;
-    this.ctx.systems.player?.addCameraShake?.(0.55, 0.4);
+    if (v === this.current) this.ctx.systems.player?.addCameraShake?.(0.55, 0.4);
     if (this.net) this.net._broadcast({ t: 'Vf', id: v.id, p: [r2(muzzle.x), r2(muzzle.y), r2(muzzle.z)], d: [r2(dir.x * 100) / 100, r2(dir.y * 100) / 100, r2(dir.z * 100) / 100] }, true);
   }
 
@@ -1358,7 +1368,7 @@ export class Vehicles {
     const net = this.net;
     if (!net) return true;
     if (v === this.current && this.seat === 0) return true;
-    if (!v.driverNet) return net.isHost;
+    if (!v.driverNet || v.seats[0].bot) return net.isHost;
     return false;
   }
 
@@ -1582,6 +1592,7 @@ export class Vehicles {
         } else this._mgIdle(v, dt);
       }
       if (v === this.current && this.seat === 0) continue;      // lo simula drive()
+      if (v.seats[0].bot) continue;                              // lo simula la IA (botDrive)
       if (v.net && v.driverNet) {
         // Conducido por otro jugador: interpolación hacia el último estado recibido
         const n = v.net, k = Math.min(1, dt * 12);
@@ -1606,6 +1617,7 @@ export class Vehicles {
         this._updateCollider(v);
       }
       this._syncMesh(v);
+      for (let i = 1; i < v.seats.length; i++) if (v.seats[i].bot) this._placeOccupant(v, i, v.seats[i].ent);
     }
     // Subir
     this.near = live && state.mode === 'playing' ? this._findNear() : null;
@@ -1724,6 +1736,115 @@ export class Vehicles {
   }
 
 
+  // ───────────────────────── IA (bots en vehículos; solo donde manda la IA) ─────────────────────────
+  /** Sube al bot `s` a la plaza i (anfitrión o partida individual). Devuelve true si lo consigue. */
+  botEnter(v, i, s) {
+    if (!v?.alive || !s?.alive || s.inVehicle || !v.seats[i] || v.seats[i].net) return false;
+    const id = this.net ? this.net._netIdOf(s) : `b${s.index}`;
+    if (!id) return false;
+    this._setSeat(v, i, id, s);
+    v.seats[i].bot = true;
+    if (i === 0) { v.net = null; v.steer = 0; v.thrS = 0; if (!v.T.gun) v.turretYaw = v.yaw; }
+    this._placeOccupant(v, i, s);
+    if (this.net) this.net._broadcast({ t: 'Vo', id: v.id, k: i, d: id }, true);
+    return true;
+  }
+
+  /** Baja al bot de la plaza i por la puerta más libre. */
+  botExit(v, i) {
+    const st = v.seats[i];
+    if (!st || !st.bot) return;
+    const s = st.ent;
+    this._clearSeat(v, i);
+    if (s && s.alive) {
+      this._exitSpot(v, i, s.position);
+      s.velocity.set(0, 0, 0);
+    }
+    if (this.net) this.net._broadcast({ t: 'Vx', id: v.id, k: i, ...(i === 0 ? this._stateMsg(v) : {}) }, true);
+  }
+
+  /** Punto de salida de la plaza i (escribe en out). */
+  _exitSpot(v, i, out) {
+    const { physics } = this.ctx;
+    const sd = v.T.seats[i] || v.T.seats[0];
+    const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    const side = (v.T.wid * 0.5 + 0.9) * (sd.side || -1);
+    const lz0 = THREE.MathUtils.clamp(sd.p[2], -v.T.len * 0.4, v.T.len * 0.4);
+    const tries = [[side, lz0], [-side, lz0], [0, v.T.len * 0.5 + 1], [0, -v.T.len * 0.5 - 1]];
+    for (const [lx, lz] of tries) {
+      out.set(v.pos.x + c * lx + s * lz, 0, v.pos.z - s * lx + c * lz);
+      out.y = physics.getGroundHeight(out.x, out.z, v.pos.y + 2, 0.3);
+      _v2.copy(out); _v2.y += 1;
+      if (!physics.isInsideStatic?.(_v2)) break;
+    }
+    return out;
+  }
+
+  /** Paso de conducción de un bot: mandos → simulación, colisionador, malla y ocupantes. */
+  botDrive(v, dt, thr, steer, hand) {
+    if (!v.alive || !v.seats[0].bot) return;
+    this._simulate(v, dt, thr, steer, hand);
+    if (v.reload > 0) v.reload -= dt;
+    this._updateCollider(v);
+    this._syncMesh(v);
+    for (let i = 0; i < v.seats.length; i++) if (v.seats[i].bot) this._placeOccupant(v, i, v.seats[i].ent);
+  }
+
+  /**
+   * Torreta del tanque hacia el punto P (con caída del proyectil). Devuelve el error angular que queda
+   * (rad); por debajo de ~0,02 se puede disparar.
+   */
+  botAimTurret(v, P, dt) {
+    if (!v.mesh.turret) return Infinity;
+    const tp = v.mesh.turret.getWorldPosition(_v);
+    const dx = P.x - tp.x, dz = P.z - tp.z;
+    const dist = Math.hypot(dx, dz);
+    const yawT = Math.atan2(-dx, -dz);
+    const g = v.T.gun;
+    const t = dist / g.speed;
+    let pitchT = Math.atan2(P.y - (tp.y + 0.3), dist) + Math.atan2(0.5 * g.gravity * t * t, dist);
+    pitchT = THREE.MathUtils.clamp(pitchT - v.pitch * Math.cos(angDiff(yawT, v.yaw)), -0.14, 0.33);
+    this._slewTurret(v, yawT, pitchT, dt);
+    return Math.abs(angDiff(yawT, v.turretYaw)) + Math.abs(pitchT - v.gunPitch);
+  }
+
+  /** Dispara el cañón si está cargado (IA). */
+  botFireGun(v) {
+    if (!v.T.gun || v.reload > 0 || !v.alive) return false;
+    this._fire(v);
+    return true;
+  }
+
+  /**
+   * Artillero bot: apunta la ametralladora hacia P (o al frente si P es null) y dispara si `fire`.
+   * spread = dispersión extra según la pericia del bot.
+   */
+  botGunner(v, s, P, dt, fire, spread = 2) {
+    const mg = v.mesh.mg;
+    if (!mg) return;
+    v.mgHeat = Math.max(0, v.mgHeat - MG.cool * dt);
+    if (v.mgLocked && v.mgHeat < MG.unlockAt) v.mgLocked = false;
+    const parentYaw = v.T.mg.parent === 'turret' ? v.turretYaw : v.yaw;
+    let yawT = parentYaw, pitchT = 0;
+    if (P) {
+      mg.yaw.updateWorldMatrix(true, false);
+      const pivot = mg.yaw.getWorldPosition(_v);
+      const dx = P.x - pivot.x, dz = P.z - pivot.z;
+      yawT = Math.atan2(-dx, -dz);
+      const [pmin, pmax] = v.T.mg.pitch;
+      pitchT = THREE.MathUtils.clamp(Math.atan2(P.y - pivot.y, Math.max(0.5, Math.hypot(dx, dz))) - v.pitch * Math.cos(angDiff(yawT, v.yaw)), pmin, pmax);
+    }
+    const k = Math.min(1, dt * MG.slew * 0.6);
+    v.mgYaw += angDiff(yawT, v.mgYaw) * k;
+    v.mgPitch += (pitchT - v.mgPitch) * k;
+    this._syncMg(v);
+    if (!P || !fire || v.mgLocked || Math.abs(angDiff(yawT, v.mgYaw)) > 0.08) return;
+    const now = this.ctx.time.elapsed;
+    if (now < (v.mgNextBot || 0)) return;
+    v.mgNextBot = now + 60 / MG.rpm;
+    this._fireMg(v, s, P, spread);
+  }
+
   // ───────────────────────── Red ─────────────────────────
   _stateMsg(v) {
     return { s: [r2(v.pos.x), r2(v.pos.y), r2(v.pos.z), r2(v.yaw), r2(v.pitch), r2(v.roll), r2(v.turretYaw), r2(v.gunPitch), r2(v.speed), Math.round(v.hp)] };
@@ -1771,6 +1892,21 @@ export class Vehicles {
       this._mgSendAcc = 0;
       net._broadcast({ t: 'Vg', id: v.id, a: [r2(v.mgYaw), r2(v.mgPitch)] }, false);
     }
+    // Vehículos y ametralladoras manejados por bots (solo el anfitrión)
+    if (net.isHost) {
+      this._botSendAcc += dt;
+      this._botMgAcc += dt;
+      const st = this._botSendAcc >= 1 / BOT_SEND_HZ, mg = this._botMgAcc >= 1 / MG_HZ;
+      if (st) this._botSendAcc = 0;
+      if (mg) this._botMgAcc = 0;
+      if (st || mg) {
+        for (const x of this.list) {
+          if (!x.alive) continue;
+          if (st && x.seats[0].bot) net._broadcast({ t: 'Vs', id: x.id, ...this._stateMsg(x) }, false);
+          if (mg && x.seats[1]?.bot) net._broadcast({ t: 'Vg', id: x.id, a: [r2(x.mgYaw), r2(x.mgPitch)] }, false);
+        }
+      }
+    }
     // Reparaciones acumuladas hacia la autoridad
     for (const x of this.list) {
       if (!(x.repAcc > 0)) continue;
@@ -1788,7 +1924,7 @@ export class Vehicles {
         const members = new Set((net.room?.members || []).map((m) => m.id));
         const all = this.list.map((x) => {
           // Ocupantes desconectados: su plaza queda libre
-          x.seats.forEach((s, i) => { if (s.net && s.net !== net.you && !members.has(s.net)) this._clearSeat(x, i); });
+          x.seats.forEach((s, i) => { if (s.net && !s.bot && s.net !== net.you && !members.has(s.net)) this._clearSeat(x, i); });
           return [x.id, x.seats.map((s) => s.net || ''), x.alive ? 1 : 0, ...this._stateMsg(x).s];
         });
         net._broadcast({ t: 'VS', v: all }, true);
@@ -1852,12 +1988,12 @@ export class Vehicles {
         break;
       case 'Vh': // daño hacia la autoridad
         if (!v) return;
-        if (net.isHost && v.driverNet && v.driverNet !== net.you) { net._send(v.driverNet, m, true); return; }
+        if (net.isHost && v.driverNet && v.driverNet !== net.you && !v.seats[0].bot) { net._send(v.driverNet, m, true); return; }
         if (this._isAuthority(v)) this._applyDamage(v, Number(m.am) || 0, net._entity(m.src), m.w || 'Explosión');
         break;
       case 'Vb': // reparación hacia la autoridad
         if (!v) return;
-        if (net.isHost && v.driverNet && v.driverNet !== net.you) { net._send(v.driverNet, m, true); return; }
+        if (net.isHost && v.driverNet && v.driverNet !== net.you && !v.seats[0].bot) { net._send(v.driverNet, m, true); return; }
         if (this._isAuthority(v)) this._applyRepair(v, Math.min(200, Number(m.am) || 0), net._entity(from));
         break;
       case 'Vk':

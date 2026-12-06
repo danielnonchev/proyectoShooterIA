@@ -12,6 +12,9 @@ import { getClass } from '../game/Classes.js';
 const _eye = new THREE.Vector3();
 const _tp = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+// Visión desde/hacia un vehículo: no cuenta su propio colisionador
+let _skipA = 0, _skipB = 0;
+const _visFilter = (c) => c.id !== _skipA && c.id !== _skipB;
 const _r = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _a = new THREE.Vector3();
@@ -54,6 +57,7 @@ export class Brain {
   // ───────────────────────── Decisiones ─────────────────────────
   think(s, now) {
     if (s.target && (!s.target.alive || now - s.lastSeenTime > AI.memory)) this._clearTarget(s);
+    if (this.sys.drivers?.think(s, now)) return;      // tripulación de vehículo / tareas de ingeniero (Drivers.js)
     if (s.stateStart === undefined) s.stateStart = now;
     switch (s.state) {
       case 'engage': this._thinkEngage(s, now); break;
@@ -523,7 +527,7 @@ export class Brain {
     if (s.target && s.target.alive) {
       if (tgtInRange) {
         rays++;
-        if (this._canSee(eye, s.target)) this._acquire(s, s.target, now);
+        if (this._canSee(eye, s.target, s)) this._acquire(s, s.target, now);
         else s.targetVisible = false;
       } else {
         s.targetVisible = false;
@@ -540,14 +544,14 @@ export class Brain {
       const curD = s.target ? s.distTo(s.target.position) : Infinity;
       if (!s.targetVisible || _candD[pick] < curD * 0.6) {
         rays++;
-        if (this._canSee(eye, e)) this._acquire(s, e, now);
+        if (this._canSee(eye, e, s)) this._acquire(s, e, now);
       }
     }
     for (let i = 0; i < 4; i++) _candE[i] = null;
     return rays;
   }
 
-  _canSee(eye, e) {
+  _canSee(eye, e, s = null) {
     e.getEyePosition(_tp);
     _tp.y -= 0.15;
     _dir.subVectors(_tp, eye);
@@ -555,7 +559,10 @@ export class Brain {
     if (len < 0.5) return true;
     _dir.divideScalar(len);
     if (this.sys.smokeBlocks(eye, _tp)) return false;
-    return !this.ctx.physics.raycast(eye, _dir, len - 0.35, { entities: false });
+    const va = s?.inVehicle, vb = e.inVehicle;
+    if (!va && !vb) return !this.ctx.physics.raycast(eye, _dir, len - 0.35, { entities: false });
+    _skipA = va ? va.colliderId : 0; _skipB = vb ? vb.colliderId : 0;
+    return !this.ctx.physics.raycast(eye, _dir, len - 0.35, { entities: false, filter: _visFilter });
   }
 
   _acquire(s, e, now) {
@@ -687,6 +694,7 @@ export class Brain {
       s.reloadT += dt / AI.reloadTime;
       if (s.reloadT >= 1) { s.reloadT = -1; s.mag = AI.magSize; }
     }
+    if (this.sys.drivers?.tick(s, dt, now)) return;   // ingeniero con LC-90 o soplete (Drivers.js)
     // Deriva suave del pulso (ruido de puntería)
     const nv = s.aimNoiseVel, nz = s.aimNoise;
     nv.x += (Math.random() - 0.5) * dt * 10; nv.y += (Math.random() - 0.5) * dt * 10;
