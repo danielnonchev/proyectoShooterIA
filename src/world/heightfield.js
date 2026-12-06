@@ -4,6 +4,7 @@ import { createNoise, fbm2, ridged2 } from '../core/noise.js';
 import {
   HF_HALF, HF_N, FAR_HALF, FAR_STEP, FAR_N, ROADS, CREEK, FIELDS, TRENCHES, BASES, FLAGS,
   BRIDGE, makePolyline, toRectLocal, smoothstep, getPads, generateCraters,
+  EXT_ROADS, EXT_FIELDS, EXT_FLAGS, RAILWAY, PLAY_X, PLAY_Z, EXT_X0, getExtPads, extOpenMask,
 } from './layout.js';
 import { CreekPath, CREEK_REACH } from './creek.js';
 import { clearingMask, trailMask } from './forest.js';
@@ -17,10 +18,12 @@ export class Heightfield {
     const n = (k) => createNoise(seed + k * 101).noise2D;
     this.n1 = n(1); this.n2 = n(2); this.n3 = n(3); this.n4 = n(4); this.n5 = n(5); this.n6 = n(6); this.n7 = n(7);
     this.creek = makePolyline(CREEK, 130);
-    this.roads = ROADS.map((r) => ({ ...r, line: makePolyline(r.pts, r.w * 0.5 + 4) }));
+    // los caminos nuevos (EXT_ROADS) sólo pintan fuera del valle: empiezan donde acababan los antiguos
+    this.roads = [...ROADS, ...EXT_ROADS].map((r) => ({ ...r, line: makePolyline(r.pts, r.w * 0.5 + 4) }));
     this.trenches = TRENCHES.map((t) => ({ ...t, line: makePolyline(t.pts, 4) }));
     this.craters = generateCraters(seed + 9);
-    this.pads = getPads();
+    this.pads = [...getPads(), ...getExtPads()];
+    this._railProfile = this._makeRailProfile();
     this.N = HF_N;
     this.half = HF_HALF;
     this.heights = new Float32Array(HF_N * HF_N);
@@ -43,6 +46,67 @@ export class Heightfield {
   // ───────────── Funciones analíticas ─────────────
   /** Relieve base sin detalle fino ni modificaciones (continuo en todo el mundo). */
   raw(x, z) {
+    const h = this.rawLegacy(x, z);
+    if (Math.abs(x) <= EXT_X0) return h; // el valle original queda exactamente igual (claves de red)
+    return this._outskirts(x, z, h);
+  }
+
+  /**
+   * Ampliación M4: en las franjas |x| > EXT_X0 el monte del borde se suaviza en lomas transitables, con la loma
+   * del caserío al oeste y el lecho de la vía al este. Lejos de la zona jugable y junto al arroyo se conserva el
+   * relieve antiguo (el arroyo calcula su nivel con rawLegacy).
+   */
+  _outskirts(x, z, h, rail = true) {
+    const ax = Math.abs(x), az = Math.abs(z);
+    let t = smoothstep(EXT_X0, EXT_X0 + 30, ax) * (1 - smoothstep(PLAY_X + 6, PLAY_X + 46, ax)) * (1 - smoothstep(PLAY_Z + 4, PLAY_Z + 44, az));
+    if (t > 0) t *= smoothstep(16, 40, this.creek.dist(x, z, 60));
+    let out = h;
+    if (t > 0) {
+      let soft = 11 * fbm2(this.n1, x / 210, z / 210, 4) + 3.4 * fbm2(this.n2, x / 75 + 3.1, z / 75 - 7.2, 3);
+      soft += 9 + 4.5 * fbm2(this.n3, x / 95 + 7, z / 95 - 3, 3);
+      if (x < 0) {
+        const dx = x + 252, dz = z - 50;
+        soft += 6.5 * Math.exp(-(dx * dx + dz * dz) / (40 * 40)); // loma del caserío
+      }
+      out = h + (soft - h) * t;
+    }
+    if (rail && x > 0) {
+      // lecho de la vía: perfil suave a lo largo de la línea (pendiente < 1,5 %), con taludes
+      const dr = Math.abs(x - RAILWAY.x);
+      const w = (1 - smoothstep(4.5, 15, dr)) * (1 - smoothstep(RAILWAY.z1 + 10, RAILWAY.z1 + 50, az));
+      if (w > 0) out += (this.railHeight(z) - out) * w;
+    }
+    return out;
+  }
+
+  /** Altura del lecho de la vía en z (perfil precalculado). */
+  railHeight(z) {
+    const P = this._railProfile, f = (z - P.z0) / P.step;
+    const i = Math.max(0, Math.min(P.h.length - 2, Math.floor(f))), u = Math.min(1, Math.max(0, f - i));
+    return P.h[i] + (P.h[i + 1] - P.h[i]) * u;
+  }
+
+  _makeRailProfile() {
+    const step = 2, z0 = -RAILWAY.z1 - 60, n = Math.ceil((2 * (RAILWAY.z1 + 60)) / step) + 1;
+    let h = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const z = z0 + i * step;
+      // media de la sección (la vía va a media ladera: ni gran terraplén ni gran trinchera)
+      let s = 0;
+      for (const o of [-8, -4, 0, 4, 8]) s += this._outskirts(RAILWAY.x + o, z, this.rawLegacy(RAILWAY.x + o, z), false);
+      h[i] = s / 5;
+    }
+    // suavizado fuerte (caja de ±40 m, tres pasadas ≈ gaussiana)
+    for (let pass = 0; pass < 3; pass++) {
+      const o = new Float32Array(n), r = 20;
+      for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = -r; k <= r; k++) { const j = i + k; if (j < 0 || j >= n) continue; s += h[j]; c++; } o[i] = s / c; }
+      h = o;
+    }
+    return { z0, step, h };
+  }
+
+  /** Relieve del valle original (sin la ampliación). */
+  rawLegacy(x, z) {
     let h = 11 * fbm2(this.n1, x / 210, z / 210, 4) + 3.4 * fbm2(this.n2, x / 75 + 3.1, z / 75 - 7.2, 3);
     for (const k of HILLS) {
       const dx = x - k[0], dz = z - k[1];
@@ -76,6 +140,8 @@ export class Heightfield {
     f = Math.max(f, smoothstep(0.32, 0.62, fbm2(this.n7, x / 95 + 11, z / 95 - 4, 3)) * 0.75);
     // claros y senderos del bosque de los flancos (forest.js)
     if (f > 0) f *= (1 - clearingMask(x, z, 2 * this.n5(x / 6, z / 6))) * (1 - 0.9 * trailMask(x, z));
+    // ampliación: claros del caserío, de la estación, de la vía y de los caminos nuevos
+    if (f > 0 && ax > EXT_X0) f *= 1 - extOpenMask(x, z);
     return Math.min(1, Math.max(0, f));
   }
 
@@ -148,7 +214,8 @@ export class Heightfield {
         const idx = iz * N + ix;
         const base = this.raw(x, z);
         const road = this.roadInfo(x, z);
-        const edgeFade = 1 - smoothstep(232, 250, Math.max(Math.abs(x), Math.abs(z)));
+        // sin detalle fino en el monte de fuera (en X el límite sigue a la ampliación; dentro de ±232 no cambia nada)
+        const edgeFade = 1 - Math.max(smoothstep(232, 250, Math.abs(z)), smoothstep(PLAY_X + 32, PLAY_X + 50, Math.abs(x)));
         let padMax = 0, padHard = 0;
         let h = base + this.detail(x, z) * edgeFade * (1 - road.mask * 0.85);
         // Zonas llanas
@@ -223,7 +290,7 @@ export class Heightfield {
         // Plaza del pueblo (adoquín/asfalto)
         const dPl = Math.hypot(x, z);
         if (dPl < 14) asphalt = Math.max(asphalt, 0.9 * (1 - smoothstep(10, 14, dPl)));
-        for (const f of FIELDS) {
+        for (const f of (Math.abs(x) > EXT_X0 ? EXT_FIELDS : FIELDS)) {
           const l = toRectLocal(f, x, z);
           const ex = Math.abs(l.u) - f.w / 2, ez = Math.abs(l.v) - f.d / 2;
           const e = Math.max(ex, ez);
@@ -237,7 +304,7 @@ export class Heightfield {
           const d = Math.hypot(x - b.x, z - b.z);
           trodden = Math.max(trodden, 0.75 * (1 - smoothstep(b.r * 0.5, b.r + 4, d)));
         }
-        for (const f of FLAGS) {
+        for (const f of (Math.abs(x) > EXT_X0 ? EXT_FLAGS : FLAGS)) {
           const d = Math.hypot(x - f.x, z - f.z);
           trodden = Math.max(trodden, 0.6 * (1 - smoothstep(4, 11, d)));
         }
@@ -246,6 +313,13 @@ export class Heightfield {
         const trail = trailMask(x, z);
         if (trail > 0) dirt = Math.max(dirt, trail * 0.62);
         if (Math.abs(x - BRIDGE.x) < BRIDGE.w && z > BRIDGE.z0 - 2 && z < BRIDGE.z1 + 2) dirt = Math.max(dirt, 0.5);
+        // balasto de la vía (gris pisado) y su andén
+        if (x > EXT_X0) {
+          const dr = Math.abs(x - RAILWAY.x), sd = RAILWAY.siding;
+          let bal = (1 - smoothstep(1.8, 3.2, dr)) * (1 - smoothstep(RAILWAY.z1, RAILWAY.z1 + 8, Math.abs(z)));
+          if (z > sd.z0 - 4 && z < sd.z1 + 4) bal = Math.max(bal, 1 - smoothstep(1.8, 3.2, Math.abs(x - sd.x)));
+          if (bal > 0) { mud = Math.max(mud, bal * 0.55); dirt = Math.max(dirt, bal * 0.5); trodden = Math.max(trodden, bal); }
+        }
         // en el cauce no hay camino (salvo en los vados, donde se ve bajo el agua)
         const wetCut = creekBed * (1 - creekFord);
         dirt *= 1 - wetCut; asphalt *= 1 - wetCut * 0.7;
@@ -285,7 +359,7 @@ export class Heightfield {
     return new CreekPath(CREEK, {
       // terreno natural con las zonas llanas aplicadas (el pueblo aplana el valle)
       ground: (x, z) => {
-        let h = this.raw(x, z);
+        let h = this.rawLegacy(x, z);
         for (const p of this.pads) { const w = this.padWeight(p, x, z); if (w > 0) h += (p.target - h) * w; }
         return h;
       },

@@ -15,10 +15,11 @@ import { createProps } from './props.js';
 import { buildScenery } from './scenery.js';
 import { reserveFrontline, buildFrontline } from './frontline.js';
 import { createVegetation, updateVegetation } from './vegetation.js';
-import { renderMinimap } from './minimap.js';
+import { renderMinimap, markCollapse } from './minimap.js';
 import { Nature } from './nature.js';
 import { placeWarzone, damageTown, addCraters } from './warzone.js';
 import { BridgeCollapse, TowerCollapse } from './collapse.js';
+import { buildOutskirts, cullOutskirts } from './outskirts.js';
 
 // Columnas de humo permanentes del pueblo por calidad (cada una ≈ 25 partículas vivas)
 const WAR_SMOKE = { low: 1, medium: 2, high: 3, ultra: 3 };
@@ -26,7 +27,10 @@ const WAR_SMOKE = { low: 1, medium: 2, high: 3, ultra: 3 };
 // Lotes pequeños que en calidad baja no proyectan sombra (ver _applyDetailShadows).
 const DETAIL_SHADOW_RE = /^(deco|sandbag|fences|rocks|rubble|barrels|hay|poles|hedgehogs|barriers|cath_(archHead|tymp|rose|pinnacle|shaft|hood))/;
 
-const COVER_CAP = 1300; // tope de puntos de cobertura (decimación uniforme y determinista)
+// Distancia (m) a la que se ocultan enteras las zonas de la ampliación (caserío, estación, vía), por calidad
+const OUTSKIRTS_RANGE = { low: 190, medium: 225, high: 255, ultra: 320 };
+
+const COVER_CAP = 1600; // tope de puntos de cobertura (decimación uniforme y determinista)
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const _v = new THREE.Vector3();
 const _box = new THREE.Box3();
@@ -56,7 +60,7 @@ export default class WorldSystem {
     const hf = (this.hf = new Heightfield(20250).build());
     physics.setHeightProvider(hf.getHeight, hf.maxHeight);
     physics.setSurfaceProvider(hf.getSurface);
-    physics.setBounds(-200, 200, -200, 200);
+    physics.setBounds(-layout.PLAY_X, layout.PLAY_X, -layout.PLAY_Z, layout.PLAY_Z);
 
     this._load('Pintando materiales…', 0.12);
     await tick();
@@ -110,6 +114,11 @@ export default class WorldSystem {
     buildScenery(W);
     buildFrontline(W);
     placeWarzone(W);
+    // Ampliación M4 (F Caserío, G Estación): tras colocar todo lo antiguo, con semilla propia; el atrezo ligero se
+    // añade al final de los lotes compartidos (claves e índices antiguos intactos), casas/vagones/vía en lotes de zona
+    this._load('Levantando el caserío y la estación…', 0.56);
+    await tick();
+    this.outskirts = buildOutskirts(W);
 
     this._load('Registrando colisiones…', 0.6);
     await tick();
@@ -156,6 +165,9 @@ export default class WorldSystem {
     this._offCfg = bus.on('config:changed', (e) => this._onConfig(e));
     this._offRm = bus.on('physics:staticRemoved', (e) => this._onStaticRemoved(e));
     this._offDes = bus.on('destructible:destroyed', (e) => this.towerCollapse?.onDestroyed(e?.position));
+    // el minimapa refleja los derrumbes (puente E, campanario C)
+    this._offBr = bus.on('world:bridgeDestroyed', (e) => markCollapse(this._minimap, 'bridge', e?.bounds));
+    this._offTw = bus.on('world:towerCollapsed', (e) => { if (e?.phase === 2) markCollapse(this._minimap, 'tower', e?.bounds); });
     this._smokeIds = [];
     this._smokeT = 0;
     this._load('Mundo listo', 0.98);
@@ -277,17 +289,17 @@ export default class WorldSystem {
     return list.map((p) => p.clone());
   }
 
-  /** Banderas A–E: [{id, name, position}] con la posición sobre el terreno. */
+  /** Banderas A–G: [{id, name, position}] con la posición sobre el terreno (F y G: ampliación M4). */
   getFlagPositions() {
-    return layout.FLAGS.map((f) => ({ id: f.id, name: f.name, position: new THREE.Vector3(f.x, this.hf.getHeight(f.x, f.z), f.z) }));
+    return layout.ALL_FLAGS.map((f) => ({ id: f.id, name: f.name, position: new THREE.Vector3(f.x, this.hf.getHeight(f.x, f.z), f.z) }));
   }
 
   /** [{position, normal /* desde el obstáculo hacia el lado protegido; el enemigo debe estar en -normal *\/, height:'low'|'high', colliderId}] */
   getCoverPoints() { return this._cover; }
 
-  getBounds() { return { minX: -200, maxX: 200, minZ: -200, maxZ: 200 }; }
+  getBounds() { return { minX: -layout.PLAY_X, maxX: layout.PLAY_X, minZ: -layout.PLAY_Z, maxZ: layout.PLAY_Z }; }
 
-  /** Canvas 512×512 cenital del mapa (-200..200; x→derecha, z→abajo; norte/rojo arriba). */
+  /** Canvas cenital del mapa (mismos límites que getBounds; x→derecha, z→abajo; norte/rojo arriba). */
   getMinimapImage() {
     if (!this._minimap) this._minimap = renderMinimap(this.hf, this._sunDir());
     return this._minimap;
@@ -315,6 +327,11 @@ export default class WorldSystem {
     this.bridgeCollapse?.update(dt);
     this.towerCollapse?.update(dt);
     this._updateWarSmoke(dt);
+    this._cullT = (this._cullT ?? 0) - dt;
+    if (this._cullT <= 0 && this.outskirts) {
+      this._cullT = 0.25;
+      cullOutskirts(this.outskirts, this.ctx.camera, OUTSKIRTS_RANGE[this.ctx.config.quality] ?? 330);
+    }
   }
 
   /** Mantiene las columnas de humo del pueblo (Effects vacía sus emisores al empezar partida o cambiar calidad). */
@@ -323,12 +340,14 @@ export default class WorldSystem {
     if (this._smokeT > 0) return;
     this._smokeT = 2;
     const fx = this.ctx.systems?.effects;
-    const spots = this.W?.warSmoke;
-    if (!fx?.ready || !fx.emitters || !spots?.length) return;
-    const n = Math.min(spots.length, WAR_SMOKE[this.ctx.config.quality] ?? 2);
+    const town = this.W?.warSmoke || [], extra = this.W?.outskirtsSmoke || [];
+    const spots = this._smokeSpots ??= [...town, ...extra];
+    if (!fx?.ready || !fx.emitters || !spots.length) return;
+    const q = this.ctx.config.quality;
+    const n = Math.min(town.length, WAR_SMOKE[q] ?? 2);
     const alive = (id) => id && fx.emitters.slots.some((s) => s.active && s.id === id);
     for (let i = 0; i < spots.length; i++) {
-      const want = i < n;
+      const want = i < town.length ? i < n : q !== 'low'; // el vagón quemado de la estación, salvo en baja
       const id = this._smokeIds[i];
       if (want && !alive(id)) {
         const s = spots[i];

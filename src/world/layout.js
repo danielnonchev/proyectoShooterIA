@@ -1,10 +1,14 @@
 // Diseño del mapa "Valle de Hierro" (datos puros, sin THREE ni DOM → testeable en Node).
-// Coordenadas en metros. Jugable: -200..200 en X y Z. Azul al sur (+Z), rojo al norte (-Z).
+// Coordenadas en metros. Jugable: -290..290 en X y -200..200 en Z (la ampliación M4 añade dos franjas al
+// oeste y al este, |x| > 200). Azul al sur (+Z), rojo al norte (-Z).
 import { mulberry32 } from '../core/noise.js';
 
-export const MAP_HALF = 200;
-export const HF_HALF = 256;          // extensión del heightmap fino (1 m/muestra)
-export const HF_N = HF_HALF * 2 + 1; // 513 muestras por lado
+export const MAP_HALF = 200;         // valle original (lo que había antes de la ampliación)
+export const PLAY_X = 290;           // límite jugable en X (ampliación oeste/este)
+export const PLAY_Z = 200;           // límite jugable en Z
+export const EXT_X0 = 216;           // a partir de aquí cambia el terreno (más allá de todo muestreo antiguo, ±215)
+export const HF_HALF = 336;          // extensión del heightmap fino (1 m/muestra; múltiplo de 16)
+export const HF_N = HF_HALF * 2 + 1; // 673 muestras por lado
 export const FAR_HALF = 1296;        // extensión del anillo lejano
 export const FAR_STEP = 16;          // resolución del heightmap lejano
 export const FAR_N = FAR_HALF * 2 / FAR_STEP + 1; // 163
@@ -192,6 +196,88 @@ export const CONTAINERS = [
 // Patio del depósito (antes pórtico grúa, retirado): se conservan sus reservas de suelo para no alterar el atrezo.
 export const GANTRY = { x0: -82, x1: -70, z0: -91.5, z1: -79, h: 11 };
 export const EXPLOSIVE_BARRELS = [[-86, -80, 4], [-66, -93, 3], [-79, -85.3, 2]];
+
+// ───────────── Ampliación M4: franjas oeste (F Caserío) y este (G Estación) ─────────────
+// Todo lo nuevo vive en listas aparte: las antiguas (FLAGS, ROADS, FIELDS…) las recorren bucles que gastan
+// W.rand o deciden la colocación de objetos destructibles; tocarlas movería sus claves de red.
+export const EXT_FLAGS = [
+  { id: 'F', name: 'Caserío', x: -252, z: 50 },   // granja fortificada en una loma
+  { id: 'G', name: 'Estación', x: 251, z: -46 },  // apeadero con andén, vía y vagones de madera
+];
+export const ALL_FLAGS = [...FLAGS, ...EXT_FLAGS];
+
+// Caminos nuevos: prolongan los caminos de tierra que ya salían del valle hacia el oeste (-220,72) y el este (215,-55).
+export const EXT_ROADS = [
+  { type: 'dirt', w: 4.4, pts: [[-220, 72], [-231, 66], [-241, 59], [-248, 53]] },
+  // pista de la loma hacia el norte: cruza por donde ya no hay arroyo (nace en x = -240; se mantiene a > 22 m)
+  { type: 'dirt', w: 3.4, pts: [[-252, 40], [-263, 18], [-270, -10], [-272, -40], [-264, -75], [-250, -110]] },
+  { type: 'dirt', w: 4.4, pts: [[215, -55], [227, -52], [238, -49], [246, -47]] },
+  { type: 'dirt', w: 3.4, pts: [[246, -40], [250, -10], [246, 30], [236, 70], [230, 110]] },       // pista junto a la vía hacia el sur
+];
+
+// Vía férrea de la estación (norte-sur) y apartadero.
+export const RAILWAY = { x: 268, z0: -236, z1: 236, siding: { x: 273.2, z0: -96, z1: -6 } };
+export const STATION = { x: 259, z: -46, w: 7.2, d: 16, platform: { x0: 262.7, x1: 265.6, z0: -68, z1: -24 } };
+
+// Campos de la franja (como FIELDS, pero sólo para el splat de la ampliación).
+export const EXT_FIELDS = [
+  { x: -236, z: 88, w: 36, d: 26, rot: 0.1, type: 'wheat' },
+  { x: -268, z: 92, w: 30, d: 34, rot: -0.06, type: 'plowed' },
+  { x: -266, z: 4, w: 34, d: 30, rot: 0.08, type: 'wheat' },
+  { x: 236, z: 12, w: 28, d: 40, rot: -0.05, type: 'plowed' },
+  { x: 240, z: -118, w: 32, d: 26, rot: 0.06, type: 'wheat' },
+];
+
+// Edificios de la ampliación (mismo formato que BUILDINGS; se construyen en outskirts.js).
+export const EXT_BUILDINGS = [
+  // F Caserío
+  { x: -263, z: 43, w: 10, d: 8, floors: 2, style: 'plaster', roof: 'gable', doors: ['e', 's'], ruin: 0.3, balcony: 'e' },
+  { x: -245, z: 33, w: 13, d: 8, floors: 1, floorH: 4.6, style: 'wood', roof: 'gable', doors: ['n', 'w'], bigDoors: true, ruin: 0.3, kind: 'barn' },
+  { x: -264, z: 62, w: 9, d: 5.5, floors: 1, style: 'brick', roof: 'gable', doors: ['s'], ruin: 0.45 },
+  // G Estación
+  { x: STATION.x, z: STATION.z, w: STATION.w, d: STATION.d, floors: 2, style: 'brick', roof: 'gable', doors: ['w', 'e'], ruin: 0.2 },
+  { x: 281, z: -40, w: 8, d: 14, floors: 1, floorH: 4.2, style: 'wood', roof: 'gable', doors: ['w'], bigDoors: true, ruin: 0.35, kind: 'barn' },
+  { x: 257, z: -82, w: 4.4, d: 4, floors: 1, style: 'brick', roof: 'gable', doors: ['e'], ruin: 0.3 },   // garita de señales
+];
+
+/** Zonas llanas de la ampliación (se añaden al final de getPads: no cambian los objetivos de las antiguas). */
+export function getExtPads() {
+  const pads = [];
+  for (const f of EXT_FLAGS) pads.push({ kind: 'circle', x: f.x, z: f.z, r: 12, fall: 10, strength: 0.9 });
+  for (const b of EXT_BUILDINGS) pads.push({ kind: 'rect', x: b.x, z: b.z, hw: b.w / 2 + 1.5, hd: b.d / 2 + 1.5, fall: 5, strength: 1 });
+  pads.push({ kind: 'rect', x: -254, z: 48, hw: 15, hd: 13, fall: 10, strength: 0.85 });        // patio del caserío
+  pads.push({ kind: 'rect', x: 262, z: -46, hw: 13, hd: 30, fall: 9, strength: 1 });            // explanada de la estación
+  return pads;
+}
+
+/**
+ * Claro de la ampliación [0,1] (1 = sin bosque). Sólo tiene efecto con |x| > EXT_X0.
+ * Patio y campos del caserío, explanada de la estación, la vía, los caminos nuevos y prados sueltos.
+ */
+export function extOpenMask(x, z) {
+  const ax = Math.abs(x);
+  if (ax <= EXT_X0) return 0;
+  let o = 0;
+  const circ = (cx, cz, r, f) => { const d = Math.hypot(x - cx, z - cz) - r; return d <= 0 ? 1 : d >= f ? 0 : 1 - smoothstep(0, f, d); };
+  const rect = (cx, cz, hw, hd, f) => { const d = Math.max(Math.abs(x - cx) - hw, Math.abs(z - cz) - hd); return d <= 0 ? 1 : d >= f ? 0 : 1 - smoothstep(0, f, d); };
+  if (x < 0) {
+    o = Math.max(o, circ(-252, 52, 44, 22));       // loma del caserío
+    o = Math.max(o, circ(-246, 4, 26, 18));        // prado sur
+    o = Math.max(o, circ(-250, 100, 30, 18));      // campos del norte
+  } else {
+    o = Math.max(o, rect(262, -46, 30, 52, 20));   // explanada de la estación
+    o = Math.max(o, rect(RAILWAY.x, 0, 9, 240, 10)); // trinchera de la vía
+    o = Math.max(o, circ(238, 14, 26, 16));        // huerta
+    o = Math.max(o, circ(240, -118, 22, 16));      // trigal
+  }
+  for (const r of EXT_ROADS) {
+    let d = 99;
+    for (let i = 0; i < r.pts.length - 1; i++) d = Math.min(d, distToSegment(x, z, r.pts[i][0], r.pts[i][1], r.pts[i + 1][0], r.pts[i + 1][1]));
+    o = Math.max(o, 1 - smoothstep(r.w * 0.5 + 2, r.w * 0.5 + 9, d));
+  }
+  // transición desde el valle (el bosque del linde se conserva hasta EXT_X0 + 6)
+  return o * smoothstep(EXT_X0, EXT_X0 + 6, ax);
+}
 
 // ───────────── Utilidades geométricas ─────────────
 export function distToSegment(px, pz, ax, az, bx, bz) {

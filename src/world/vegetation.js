@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/noise.js';
 import { Batch, scaleUV } from './instancing.js';
 import { merge } from './props.js';
-import { BASES, FLAGS, smoothstep } from './layout.js';
+import { BASES, FLAGS, EXT_FLAGS, EXT_X0, PLAY_X, PLAY_Z, smoothstep } from './layout.js';
 import { trailMask, trailDist, clearingMask } from './forest.js';
 
 const _n = new THREE.Vector3();
@@ -314,6 +314,38 @@ export function createVegetation(W, preset) {
     mark(x, z); placed++;
   }
 
+  // ── Árboles de la ampliación M4 (franjas |x| > EXT_X0): semilla propia, mismos lotes (sin llamadas nuevas) ──
+  {
+    const srand = mulberry32(7373);
+    const want = Math.round(treeCount * 0.45);
+    let n = 0, t = 0;
+    while (n < want && t++ < want * 90) {
+      const side = srand() < 0.5 ? -1 : 1;
+      const x = side * (EXT_X0 + srand() * (PLAY_X + 30 - EXT_X0)), z = (srand() * 2 - 1) * (PLAY_Z + 30);
+      const f = hf.forestMask(x, z);
+      const r0 = srand(), r1 = srand(), r2 = srand(), r3 = srand();
+      if (r0 > f * 0.95 + 0.01) continue;
+      if (hf.slopeAt(x, z) > 0.3) continue;
+      const pPine = Math.min(0.85, Math.max(0.15, 0.4 + hf.n7(x / 150 + 3, z / 150) * 0.55));
+      let vi;
+      if (r1 < pPine) vi = r2 < 0.3 ? T.pineTall : r2 < 0.78 ? (r3 < 0.5 ? T.pine0 : T.pine1) : T.pineYoung;
+      else vi = r2 < 0.26 ? T.birch : r2 < 0.5 ? T.oak : (r3 < 0.5 ? T.dec0 : T.dec1);
+      const tp = templates[vi];
+      if (near(x, z, tp.space)) continue;
+      if (EXT_FLAGS.some((g) => Math.hypot(x - g.x, z - g.z) < 16)) continue;
+      if (blocked(x, z, 1.6)) continue;
+      const sc = tp.kind === 'pineYoung' ? 0.7 + srand() * 0.55 : 0.8 + srand() * 0.5;
+      const y = hf.getHeight(x, z) - 0.15;
+      const tint = new THREE.Color().setHSL(0.24 + srand() * 0.06, 0.2 + srand() * 0.2, 0.62 + srand() * 0.3).getHex();
+      const yaw = srand() * 6.28;
+      const tw = Math.max(0.3, tp.t.trunkR * 1.7 * sc), th = tp.t.trunkH * sc;
+      trunkBatches[vi].add({ x, y, z, sx: sc, sy: sc, sz: sc, yaw, collider: { size: [tw, th, tw], cy: th / 2, material: 'wood', destructible: false, cover: tw > 0.35 ? 'high' : undefined } });
+      leafBatches[vi].add({ x, y, z, sx: sc, sy: sc, sz: sc, yaw, color: tint });
+      mark(x, z); n++;
+    }
+    placed += n;
+  }
+
   // ── Arbustos bajos (sin colisión; más en los bordes del bosque) ──
   const brand = mulberry32(6262);
   const bushTpl = [bushTemplate(21), bushTemplate(22)];
@@ -362,13 +394,14 @@ export function createVegetation(W, preset) {
     if (hf.slopeAt(x, z) > 0.4) continue;
     if (near(x, z, 2.4)) continue;
     if (Math.abs(x) < 200 && Math.abs(z) < 200 && blocked(x, z, 1.2)) continue;
+    if (Math.abs(x) > 200 && Math.abs(x) < PLAY_X + 12 && Math.abs(z) < PLAY_Z) continue; // ampliación: árboles de verdad
     putImp(x, z, 0.9 + rand() * 0.5); mark(x, z); nIn++;
   }
   let nOut = 0, triesOut = 0;
   const wantOut = Math.round(2600 * impScale);
   while (nOut < wantOut && triesOut++ < wantOut * 12) {
     const x = (rand() * 2 - 1) * 900, z = (rand() * 2 - 1) * 900;
-    if (Math.abs(x) < 206 && Math.abs(z) < 206) continue;
+    if (Math.abs(x) < PLAY_X + 14 && Math.abs(z) < 206) continue;
     const h = hf.getHeight(x, z);
     if (rand() > smoothstep(150, 60, h) * 0.95) continue;
     if (hf.slopeAt(x, z) > 0.55) continue;
