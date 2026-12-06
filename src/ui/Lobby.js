@@ -31,6 +31,8 @@ function btn(label, opts = {}) {
 
 const ENV_TIME_OPTS = [['day', 'Día'], ['dusk', 'Atardecer'], ['night', 'Noche'], ['random', 'Azar']];
 const ENV_WEATHER_OPTS = [['clear', 'Despejado'], ['rain', 'Lluvia'], ['fog', 'Niebla'], ['random', 'Azar']];
+const MODE_OPTS = [['conquista', 'Conquista'], ['avance', 'Avance']];
+const modeName = (m) => (m === 'avance' ? 'Avance' : 'Conquista');
 const envName = (opts, v) => (opts.find((o) => o[0] === v) || opts[0])[1];
 
 /** Fila de botones segmentados; onPick(valor). */
@@ -216,7 +218,7 @@ export class LobbyUI {
       const row = h(`div.lb-row.interactive${this.selected === l.id ? '.sel' : ''}${full ? '.full' : ''}`, { tabindex: '0' },
         h('span.lb-c-lock', l.hasPassword ? icon('lock') : null),
         h('span.lb-c-name', h('b', l.name), h('small', `Anfitrión: ${l.hostName || '—'}`)),
-        h('span.lb-c-mode', h('b', 'Conquista'), h('small', `El Valle${l.bots ? ' · con bots' : ''}`)),
+        h('span.lb-c-mode', h('b', modeName(l.mode)), h('small', `El Valle${l.bots ? ' · con bots' : ''}`)),
         h('span.lb-c-players', h('span.lb-bar', h('i', { style: { width: `${pct}%` } })), h('b', `${l.players}/${l.maxPlayers}`)),
         h(`span.lb-c-status.${l.status === 'playing' ? 'playing' : 'open'}`, l.status === 'playing' ? 'EN PARTIDA' : 'EN SALA'),
         h('span.lb-c-code', l.id));
@@ -277,7 +279,7 @@ export class LobbyUI {
     const name = h('input.lb-input.interactive', { type: 'text', maxlength: '32', value: `Sala de ${this.net.name}`.slice(0, 32) });
     const pass = h('input.lb-input.interactive', { type: 'password', maxlength: '32', placeholder: 'Opcional', autocomplete: 'new-password' });
     const eye = h('button.lb-eye.interactive', { type: 'button', html: I.eye, title: 'Mostrar contraseña', onClick: () => { pass.type = pass.type === 'password' ? 'text' : 'password'; } });
-    let maxP = 8, bots = true, time = 'day', weather = 'clear';
+    let maxP = 8, bots = true, time = 'day', weather = 'clear', mode = 'conquista';
     const sizes = [2, 4, 6, 8, 12, 16].map((n) => {
       const b = h(`button.lb-seg.interactive${n === maxP ? '.on' : ''}`, { type: 'button' }, String(n));
       b.addEventListener('click', () => { maxP = n; sizes.forEach((x) => toggle(x, 'on', x === b)); });
@@ -293,7 +295,7 @@ export class LobbyUI {
       create.disabled = true;
       this._loading('Creando la sala…');
       try {
-        await this.net.createLobby({ name: n, password: pass.value, maxPlayers: maxP, bots, time, weather });
+        await this.net.createLobby({ name: n, password: pass.value, maxPlayers: maxP, bots, time, weather, mode });
         this._closeModal();
         this.show('room');
       } catch (e) {
@@ -308,7 +310,7 @@ export class LobbyUI {
       field('CONTRASEÑA', h('div.lb-pass', pass, eye), 'Déjala vacía para que cualquiera pueda entrar.'),
       h('div.lb-field', h('span.lb-field-label', 'JUGADORES MÁXIMOS'), h('div.lb-segs', ...sizes)),
       h('div.lb-row2',
-        h('div.lb-field', h('span.lb-field-label', 'MODO'), h('div.lb-fixed', 'Conquista')),
+        h('div.lb-field', h('span.lb-field-label', 'MODO'), segs(MODE_OPTS, mode, (v) => { mode = v; }, true)),
         h('div.lb-field', h('span.lb-field-label', 'MAPA'), h('div.lb-fixed', 'El Valle'))),
       h('div.lb-row2',
         h('div.lb-field', h('span.lb-field-label', 'HORA'), segs(ENV_TIME_OPTS, time, (v) => { time = v; }, true)),
@@ -443,10 +445,11 @@ export class LobbyUI {
       }));
       const tSel = segs(ENV_TIME_OPTS, room.time || 'day', (v) => this.net.conn?.settings({ time: v }), true);
       const wSel = segs(ENV_WEATHER_OPTS, room.weather || 'clear', (v) => this.net.conn?.settings({ weather: v }), true);
-      this.settingsBox.append(row('Modo', h('b', 'Conquista')), row('Mapa', h('b', 'El Valle')), row('Bots', bt), h('div.lb-set.col', h('span', 'Jugadores máximos'), sel),
+      const mSel = segs(MODE_OPTS, room.mode === 'avance' ? 'avance' : 'conquista', (v) => this.net.conn?.settings({ mode: v }), true);
+      this.settingsBox.append(h('div.lb-set.col', h('span', 'Modo'), mSel), row('Mapa', h('b', 'El Valle')), row('Bots', bt), h('div.lb-set.col', h('span', 'Jugadores máximos'), sel),
         h('div.lb-set.col', h('span', 'Hora'), tSel), h('div.lb-set.col', h('span', 'Clima'), wSel));
     } else {
-      this.settingsBox.append(row('Modo', h('b', 'Conquista')), row('Mapa', h('b', 'El Valle')), row('Bots', h('b', room.bots ? 'Sí' : 'No')), row('Jugadores máximos', h('b', String(room.maxPlayers))),
+      this.settingsBox.append(row('Modo', h('b', modeName(room.mode))), row('Mapa', h('b', 'El Valle')), row('Bots', h('b', room.bots ? 'Sí' : 'No')), row('Jugadores máximos', h('b', String(room.maxPlayers))),
         row('Hora', h('b', envName(ENV_TIME_OPTS, room.time))), row('Clima', h('b', envName(ENV_WEATHER_OPTS, room.weather))));
     }
     // Pie

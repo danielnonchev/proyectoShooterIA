@@ -59,6 +59,8 @@ async function sha256(text) {
 /** Hora y clima permitidos ('random' se resuelve en los clientes con la semilla de la partida). */
 export const ENV_TIMES = ['day', 'dusk', 'night', 'random'];
 export const ENV_WEATHERS = ['clear', 'rain', 'fog', 'random'];
+/** Modos de juego de la sala. */
+export const MODES = ['conquista', 'avance'];
 
 /** Valida y normaliza la configuración de una sala nueva. Devuelve {ok, cfg} o {ok:false, error}. */
 export async function prepareLobbyConfig(body = {}) {
@@ -75,7 +77,7 @@ export async function prepareLobbyConfig(body = {}) {
       bots: body.bots !== false,
       time: ENV_TIMES.includes(body.time) ? body.time : 'day',
       weather: ENV_WEATHERS.includes(body.weather) ? body.weather : 'clear',
-      mode: 'conquista',
+      mode: MODES.includes(body.mode) ? body.mode : 'conquista',
       map: 'valle',
       hasPassword: password.length > 0,
       salt,
@@ -296,6 +298,7 @@ export class Room {
     if (msg.bots != null) c.bots = !!msg.bots;
     if (ENV_TIMES.includes(msg.time)) c.time = msg.time;
     if (ENV_WEATHERS.includes(msg.weather)) c.weather = msg.weather;
+    if (MODES.includes(msg.mode)) c.mode = msg.mode;
     this._sync();
   }
 

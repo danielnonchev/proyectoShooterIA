@@ -501,6 +501,7 @@ export default class NetSystem {
     const game = this.ctx.systems.game;
     const { bus, config } = this.ctx;
     const flags = game.getFlags();
+    if (typeof m.sc === 'number') game.conquest.applySector(m.sc);
     for (const [id, owner, control, cap, cb, cr] of m.fl || []) {
       const f = flags.find((x) => x.id === id);
       if (!f) continue;
@@ -668,6 +669,6 @@ export default class NetSystem {
   _sendGameState() {
     const game = this.ctx.systems.game;
     const fl = game.getFlags().map((f) => [f.id, f.owner, r3(f.control), f.capturingTeam || null, f.counts?.blue || 0, f.counts?.red || 0]);
-    this._broadcast({ t: 'G', fl, tk: [Math.round(game.tickets.blue), Math.round(game.tickets.red)], tm: Math.round(game.matchTime) }, false);
+    this._broadcast({ t: 'G', fl, tk: [Math.round(game.tickets.blue), Math.round(game.tickets.red)], tm: Math.round(game.matchTime), sc: game.conquest.isAdvance ? game.conquest.sector : undefined }, false);
   }
 }

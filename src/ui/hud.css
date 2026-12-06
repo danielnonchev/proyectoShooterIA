@@ -545,3 +545,15 @@
 .hd-title { font-size: 20px; font-weight: 700; letter-spacing: 6px; color: #ff6a55; text-shadow: var(--fda-shadow); }
 .hd-sub { font-size: 12px; letter-spacing: 2px; color: rgba(255, 220, 210, .8); margin-top: 2px; }
 @keyframes hud-danger-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+/* ---- avance: sectores */
+.flag-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.adv-sector { font-size: 10px; font-weight: 700; letter-spacing: 2px; color: var(--fda-amber); text-shadow: 0 1px 2px rgba(0,0,0,.9); white-space: nowrap; }
+.adv-sector.is-hidden { display: none; }
+.flag-chip[data-locked="locked"] { opacity: .38; }
+.flag-chip[data-locked="fallen"] { opacity: .55; filter: saturate(.4); }
+.flag-chip[data-locked="locked"]::after {
+  content: ''; position: absolute; left: 50%; bottom: 3px; width: 8px; height: 6px; transform: translateX(-50%);
+  border: 1.5px solid rgba(236,232,220,.8); border-top-width: 3px; border-radius: 1px;
+}
+.brief-mode { margin-top: 10px; }

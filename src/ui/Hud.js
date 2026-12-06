@@ -92,9 +92,10 @@ export class Hud {
     this.tkRedBar = h('div.tk-bar-fill');
     this.flagStrip = h('div.flag-strip');
     this.flagChips = new Map();
+    this.sectorLbl = h('div.adv-sector.is-hidden');
     this.conquest = h('div.conquest',
       h('div.tk.tk-blue', h('div.tk-name', teams.blue.name), this.tkBlue, h('div.tk-bar', this.tkBlueBar)),
-      this.flagStrip,
+      h('div.flag-col', this.flagStrip, this.sectorLbl),
       h('div.tk.tk-red', h('div.tk-name', teams.red.name), this.tkRed, h('div.tk-bar', this.tkRedBar)));
     this.el.appendChild(this.conquest);
   }
@@ -284,7 +285,22 @@ export class Hud {
       this.crossGap = -1;
       this._ensureFlagChips();
       this._renderTickets(this.ctx.systems.game?.getTickets?.() || { blue: 0, red: 0 });
-      this._pushNotice('CONQUISTA', 'Captura y mantén las banderas', 'amber');
+      const cq = this.ctx.systems.game?.conquest;
+      this._renderSector();
+      if (cq?.isAdvance) {
+        const att = cq.attacker === this._myTeam();
+        this._pushNotice('AVANCE', att ? 'Atacamos · toma las banderas del sector 1' : 'Defendemos · que no pasen del sector 1', 'amber');
+      } else this._pushNotice('CONQUISTA', 'Captura y mantén las banderas', 'amber');
+    });
+    bus.on('advance:sector', (e) => {
+      if (!e) return;
+      this._renderSector();
+      if (!e.fallen) return;
+      const att = e.attacker === this._myTeam();
+      if (e.index >= e.total) return; // fin de la partida: lo cuenta la pantalla final
+      const next = `Sector ${e.index + 1} de ${e.total}`;
+      if (att) this._pushNotice('SECTOR TOMADO', `Avanzad · ${next} · refuerzos recibidos`, 'blue');
+      else this._pushNotice('SECTOR PERDIDO', `Replegaos al ${next.toLowerCase()}`, 'red');
     });
   }
 
@@ -341,14 +357,26 @@ export class Hud {
     show(this.aHint, !!hint && !this.reload);
   }
 
+  _renderSector() {
+    const cq = this.ctx.systems.game?.conquest;
+    const on = !!cq?.isAdvance;
+    toggle(this.sectorLbl, 'is-hidden', !on);
+    if (!on) return;
+    const n = cq.sectors.length;
+    const att = cq.attacker === this._myTeam();
+    setText(this.sectorLbl, cq.sector >= n ? 'OFENSIVA COMPLETADA' : `SECTOR ${cq.sector + 1}/${n} · ${att ? 'ATACAMOS' : 'DEFENDEMOS'}`);
+  }
+
   _renderTickets(t) {
     if (!t) return;
     const max = this.ctx.config.ticketsPerTeam || 1;
-    setText(this.tkBlue, Math.max(0, Math.round(t.blue)));
-    setText(this.tkRed, Math.max(0, Math.round(t.red)));
-    setStyle(this.tkBlueBar, 'transform', `scaleX(${Math.max(0, Math.min(1, t.blue / max)).toFixed(3)})`);
-    setStyle(this.tkRedBar, 'transform', `scaleX(${Math.max(0, Math.min(1, t.red / max)).toFixed(3)})`);
+    const def = this.ctx.systems.game?.conquest?.defender;
+    setText(this.tkBlue, def === 'blue' ? '∞' : Math.max(0, Math.round(t.blue)));
+    setText(this.tkRed, def === 'red' ? '∞' : Math.max(0, Math.round(t.red)));
+    setStyle(this.tkBlueBar, 'transform', `scaleX(${def === 'blue' ? 1 : Math.max(0, Math.min(1, t.blue / max)).toFixed(3)})`);
+    setStyle(this.tkRedBar, 'transform', `scaleX(${def === 'red' ? 1 : Math.max(0, Math.min(1, t.red / max)).toFixed(3)})`);
     for (const team of ['blue', 'red']) {
+      if (team === def) continue;
       const low = t[team] <= Math.max(20, max * 0.15);
       toggle(team === 'blue' ? this.tkBlue : this.tkRed, 'low', low);
       if (low && !this._lowTicketWarned[team] && t[team] > 0 && this.ctx.state.mode === 'playing') {
@@ -493,6 +521,8 @@ export class Hud {
         const fillTeam = f.control > 0 ? 'blue' : f.control < 0 ? 'red' : 'none';
         if (c.fill.dataset.team !== fillTeam) c.fill.dataset.team = fillTeam;
         setStyle(c.fill, 'transform', `scaleY(${Math.abs(f.control).toFixed(2)})`);
+        const lk = !f.locked ? '' : (f.sector >= 0 && f.sector < (this.ctx.systems.game?.conquest?.sector ?? 0) ? 'fallen' : 'locked');
+        if ((c.chip.dataset.locked || '') !== lk) c.chip.dataset.locked = lk;
       }
       // brújula
       const cm = this.cmpFlagEls.get(f.id);
@@ -632,7 +662,7 @@ export class Hud {
       y = Math.min(H - my, Math.max(my, y));
       const dc = Math.hypot(x - W / 2, y - H / 2);
       let op = dc < 70 ? 0.35 : 1;
-      if (scoped || (inFlag && inFlag.id === f.id)) op = 0;
+      if (scoped || f.locked || (inFlag && inFlag.id === f.id)) op = 0;
       if (behind) op *= 0.6;
       const xr = Math.round(x), yr = Math.round(y);
       if (xr !== m.x || yr !== m.y) { m.x = xr; m.y = yr; m.el.style.transform = `translate3d(${xr}px,${yr}px,0)`; }
@@ -658,7 +688,8 @@ export class Hud {
     const b = f.counts?.[me] || 0, r = f.counts?.[en] || 0;
     setText(this.capCount, r > 0 ? `${b} vs ${r}` : `${b}`);
     let state;
-    if (b > 0 && r > 0 && b === r) state = 'EN DISPUTA';
+    if (f.locked) state = f.owner === me ? 'SECTOR ASEGURADO' : 'SECTOR CERRADO · AÚN NO SE PUEDE TOMAR';
+    else if (b > 0 && r > 0 && b === r) state = 'EN DISPUTA';
     else if (f.capturingTeam === me) state = f.owner === me ? 'ASEGURANDO' : (f.owner === en ? 'NEUTRALIZANDO' : 'CAPTURANDO');
     else if (f.capturingTeam === en) state = f.owner === me ? 'PERDIENDO EL CONTROL' : 'EL ENEMIGO DOMINA';
     else if (f.owner === me) state = 'DEFENDIENDO';

@@ -3,6 +3,14 @@ import { h, svg, setText, escapeHtml, fmtTime } from './dom.js';
 import { getClass, CLASSES, CLASS_LIST } from '../game/Classes.js';
 import { ICONS } from './icons.js';
 import { loadEnv, saveEnv } from '../render/Environment.js';
+import { loadMode, saveMode } from '../game/Conquest.js';
+
+const MODE_INFO = {
+  conquista: { title: 'CONQUISTA', sub: 'Conquista · Partida rápida',
+    text: 'Dos fuerzas se disputan el valle. Captura y mantén los puntos de control para desgastar los refuerzos enemigos. El primer bando que se quede sin tickets pierde.' },
+  avance: { title: 'AVANCE', sub: 'Avance · Ataque por sectores',
+    text: 'Tu bando ataca valle arriba, sector a sector. Toma todas las banderas del sector para abrir el siguiente y ganar refuerzos. El defensor no se queda sin hombres: si tus tickets se agotan antes del último sector, la ofensiva fracasa.' },
+};
 
 const ENV_TIME = [['day', 'Día'], ['dusk', 'Atardecer'], ['night', 'Noche'], ['random', 'Azar']];
 const ENV_WEATHER = [['clear', 'Despejado'], ['rain', 'Lluvia'], ['fog', 'Niebla'], ['random', 'Azar']];
@@ -46,6 +54,9 @@ const CONTROLS = [
   ['Tabla de puntuación', 'Tab (mantener)'],
   ['Pausa', 'Esc'],
 ];
+
+/** Tickets para mostrar: el defensor de Avance tiene refuerzos sin límite (∞). */
+function tk(game, team, v) { return game?.conquest?.defender === team ? '∞' : String(Math.max(0, Math.round(v))); }
 
 function button(label, opts = {}) {
   const b = h(`button.btn.interactive${opts.primary ? '.primary' : ''}${opts.danger ? '.danger' : ''}`, { type: 'button' },
@@ -160,7 +171,7 @@ export class MainMenu {
     this.ui = ui;
     const { teams } = ctx.config;
     this.nav = h('nav.menu-nav',
-      button('DESPLEGAR', { primary: true, sub: 'Conquista · Partida rápida', onClick: () => this.ui.startMatch() }),
+      this.deployBtn = button('DESPLEGAR', { primary: true, sub: MODE_INFO[loadMode()].sub, onClick: () => this.ui.startMatch() }),
       button('MULTIJUGADOR', { sub: 'Salas en línea · Juega con amigos', onClick: () => this.ui.openLobby() }),
       button('OPCIONES', { onClick: () => this.ui.openOptions(this.el) }),
       button('CONTROLES', { onClick: () => this.ui.openControls(this.el) }));
@@ -175,8 +186,9 @@ export class MainMenu {
         this.nav),
       h('div.brief',
         h('div.brief-tag', 'INFORME DE SITUACIÓN'),
-        h('div.brief-title', 'CONQUISTA'),
-        h('div.brief-text', 'Dos fuerzas se disputan el valle. Captura y mantén los puntos de control para desgastar los refuerzos enemigos. El primer bando que se quede sin tickets pierde.'),
+        this.briefTitle = h('div.brief-title'),
+        this.briefText = h('div.brief-text'),
+        this._modePicker(),
         h('div.brief-vs',
           h('div.bv.blue', h('span.bv-dot'), teams.blue.name),
           h('div.bv-x', 'VS'),
@@ -185,11 +197,29 @@ export class MainMenu {
       h('div.mm-foot', h('span', 'FRENTE DE ACERO · PROTOTIPO'), h('span.mm-hint', 'Pulsa DESPLEGAR para entrar en combate')));
   }
 
+  _modePicker() {
+    const cur = loadMode();
+    const bs = Object.keys(MODE_INFO).map((m) => {
+      const b = h(`button.env-chip.interactive${m === cur ? '.on' : ''}`, { type: 'button' }, MODE_INFO[m].title);
+      b.addEventListener('click', () => { saveMode(m); bs.forEach((x) => x.classList.toggle('on', x === b)); this.refresh(); });
+      return b;
+    });
+    return h('div.brief-env.brief-mode', h('div.env-row', h('span.env-label', 'MODO'), h('div.env-chips', ...bs)));
+  }
+
   refresh() {
+    const mode = loadMode();
+    const info = MODE_INFO[mode];
+    setText(this.briefTitle, info.title);
+    setText(this.briefText, info.text);
+    const sub = this.deployBtn?.querySelector('.btn-sub, small, .sub');
+    if (sub) setText(sub, info.sub);
     const flags = this.ctx.systems.game?.getFlags?.() || [];
     this.briefFlags.innerHTML = flags.map((f) => `<div class="bf"><span class="bf-id" data-owner="${f.owner || 'none'}">${escapeHtml(f.id)}</span><span class="bf-name">${escapeHtml(f.name)}</span></div>`).join('');
     const c = this.ctx.config;
-    this.briefInfo.innerHTML = `<div><b>${c.ticketsPerTeam}</b><span>tickets por bando</span></div>`
+    this.briefInfo.innerHTML = (mode === 'avance'
+      ? `<div><b>${Math.round(c.ticketsPerTeam * 0.75)}</b><span>tickets del atacante</span></div>`
+      : `<div><b>${c.ticketsPerTeam}</b><span>tickets por bando</span></div>`)
       + `<div><b>${c.preset.aiPerTeam}</b><span>soldados por bando</span></div>`
       + `<div><b>${c.respawnTime} s</b><span>reaparición</span></div>`;
   }
@@ -270,9 +300,9 @@ export class PauseMenu {
       const g = this.ctx.systems.game;
       const t = g?.getTickets?.() || { blue: 0, red: 0 };
       const { teams } = this.ctx.config;
-      this.status.innerHTML = `<span class="ps blue">${escapeHtml(teams.blue.name)} <b>${Math.round(t.blue)}</b></span>`
+      this.status.innerHTML = `<span class="ps blue">${escapeHtml(teams.blue.name)} <b>${tk(g, 'blue', t.blue)}</b></span>`
         + `<span class="ps-time">${fmtTime(g?.getMatchTime?.() || 0)}</span>`
-        + `<span class="ps red"><b>${Math.round(t.red)}</b> ${escapeHtml(teams.red.name)}</span>`;
+        + `<span class="ps red"><b>${tk(g, 'red', t.red)}</b> ${escapeHtml(teams.red.name)}</span>`;
     }
   }
 }
@@ -314,10 +344,13 @@ export class EndScreen {
     this.nav.replaceChildren(...(this.ctx.net?.active ? this.navOnline : this.navSolo));
     this.el.dataset.result = winner == null ? 'draw' : win ? 'win' : 'lose';
     setText(this.title, winner == null ? 'EMPATE' : win ? 'VICTORIA' : 'DERROTA');
+    const cq = game?.conquest;
     setText(this.sub, winner == null ? 'Ambos bandos se han quedado sin refuerzos'
+      : cq?.isAdvance ? (winner === cq.attacker ? `La ${teams[winner].name} rompe el frente y toma todos los sectores`
+        : `La ${teams[winner].name} detiene la ofensiva en el sector ${Math.min(cq.sector + 1, cq.sectors.length)}`)
       : `La ${teams[winner].name} controla el frente`);
-    this.tickets.innerHTML = `<span class="et blue">${escapeHtml(teams.blue.name)}<b>${Math.round(t.blue)}</b></span>`
-      + `<span class="et-sep">TICKETS</span><span class="et red"><b>${Math.round(t.red)}</b>${escapeHtml(teams.red.name)}</span>`;
+    this.tickets.innerHTML = `<span class="et blue">${escapeHtml(teams.blue.name)}<b>${tk(game, 'blue', t.blue)}</b></span>`
+      + `<span class="et-sep">TICKETS</span><span class="et red"><b>${tk(game, 'red', t.red)}</b>${escapeHtml(teams.red.name)}</span>`;
     const s = game?.getPlayerStats?.() || {};
     const kd = s.deaths ? (s.kills / s.deaths).toFixed(2) : (s.kills || 0).toFixed(2);
     const items = [

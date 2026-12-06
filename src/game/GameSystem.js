@@ -7,7 +7,7 @@
 //   game:flagNeutralized {id, name, prevOwner, team}
 //   game:respawnReady    {options}   (el jugador ya puede elegir punto de despliegue)
 import * as THREE from 'three';
-import { Conquest, CAPTURE_RADIUS } from './Conquest.js';
+import { Conquest, CAPTURE_RADIUS, loadMode } from './Conquest.js';
 import { Artillery } from './Artillery.js';
 import { Support } from './Support.js';
 import { Streaks } from './Streaks.js';
@@ -17,7 +17,7 @@ import { Spotting } from './Spotting.js';
 import { getClass, loadClass, saveClass, REVIVE_WINDOW } from './Classes.js';
 import { loadEnv, resolveEnv } from '../render/Environment.js';
 
-const POINTS = { kill: 100, headshot: 50, assist: 50, capture: 250, neutralize: 100, defend: 0, revive: 100, squadOrder: 100, squadSpawn: 10 };
+const POINTS = { sector: 150, kill: 100, headshot: 50, assist: 50, capture: 250, neutralize: 100, defend: 0, revive: 100, squadOrder: 100, squadSpawn: 10 };
 
 const _v = new THREE.Vector3();
 const _look = new THREE.Vector3();
@@ -46,6 +46,18 @@ export default class GameSystem {
     this.respawn = { dead: false, timer: 0, ready: false, killer: null, weapon: '', headshot: false };
     this._menuAngle = Math.random() * Math.PI * 2;
     this._lastMenuMode = null;
+    // Avance: al caer un sector, puntos a los atacantes vivos
+    ctx.bus.on('advance:sector', (e) => {
+      if (!e?.fallen || !this.matchActive || this.ctx.net?.isClient) return;
+      for (const s of ctx.entities.query({ team: e.attacker, alive: true })) if (s.isPlayer || s.isHuman || s.isAI) this._score(s, POINTS.sector, `+${POINTS.sector} SECTOR TOMADO`);
+    });
+  }
+
+  /** Modo de la partida: el de la sala en multijugador; el elegido en el menú en individual. */
+  get gameMode() {
+    const net = this.ctx.net;
+    if (net?.inMatch) return net.room?.mode === 'avance' ? 'avance' : 'conquista';
+    return loadMode();
   }
 
   async init() {
@@ -91,6 +103,7 @@ export default class GameSystem {
 
   startMatch() {
     const { systems, input, bus, entities } = this.ctx;
+    this.conquest.setMode(this.gameMode);
     this.conquest.reset();
     this.stats.clear();
     this.netBoard = null;
@@ -339,7 +352,7 @@ export default class GameSystem {
       this._score(medic, POINTS.revive, `+${POINTS.revive} REANIMACIÓN`);
     }
     // Reanimar devuelve el ticket perdido (lo cuenta quien lleva los tickets)
-    if (!this.ctx.net?.isClient && (victim.team === 'blue' || victim.team === 'red')) {
+    if (!this.ctx.net?.isClient && (victim.team === 'blue' || victim.team === 'red') && victim.team !== this.conquest.defender) {
       this.tickets[victim.team] += 1;
       this.ctx.bus.emit('game:tickets', { blue: this.tickets.blue, red: this.tickets.red });
     }
@@ -370,6 +383,7 @@ export default class GameSystem {
 
   _checkEnd() {
     if (!this.matchActive || this.ctx.net?.isClient) return;
+    if (this.conquest.attackerWon) { this._endMatch(this.conquest.attacker); return; }
     if (this.tickets.blue <= 0 || this.tickets.red <= 0) {
       const winner = this.tickets.blue <= 0 && this.tickets.red <= 0 ? null : (this.tickets.blue <= 0 ? 'red' : 'blue');
       this._endMatch(winner);

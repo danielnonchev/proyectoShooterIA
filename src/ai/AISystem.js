@@ -159,6 +159,11 @@ export default class AISystem {
       for (const m of squad.members) if (m.isAI && m.alive && typeof m.objUntil === 'number') { m.objUntil = 0; m.thinkTimer = Math.min(m.thinkTimer, 0.2); }
     });
     bus.on('game:matchStart', () => { this.matchOver = false; this.smokes.length = 0; });
+    // Avance: al caer un sector todos replantean su objetivo (y los defensores se repliegan)
+    bus.on('advance:sector', () => {
+      if (!this.active) return;
+      for (const s of this.soldiers) if (s.alive && typeof s.objUntil === 'number') { s.objUntil = 0; s.thinkTimer = Math.min(s.thinkTimer, 0.3 + Math.random()); }
+    });
     bus.on('effects:smokeScreen', (e) => {
       if (e?.position) this.smokes.push({ x: e.position.x, y: e.position.y + 1.5, z: e.position.z, r: e.radius || 7, until: this.time + 22 });
     });
@@ -370,7 +375,9 @@ export default class AISystem {
 
   /** Comandante de equipo: elige la bandera más interesante para un soldado. */
   chooseObjective(s, exclude = null) {
-    const flags = this._getFlags();
+    // Avance: solo cuentan las banderas del sector activo
+    const cq = this.ctx.systems.game?.conquest;
+    const flags = cq?.isAdvance ? cq.activeFlags() : this._getFlags();
     if (!flags || flags.length === 0) {
       // Sin banderas: avanzar hacia la base enemiga
       const pts = this._basePoints(s.team === 'blue' ? 'red' : 'blue');
@@ -383,7 +390,7 @@ export default class AISystem {
     const sq = s.squad;
     const leader = sq && sq.leader !== s && sq.leader?.alive ? sq.leader : null;
     if (sq?.order) {
-      const of = flags.find((f) => f.id === sq.order);
+      const of = flags.find((f) => f.id === sq.order && !f.locked);
       if (of) return of;
     }
     if (leader && leader.isAI && leader.objective && flags.includes(leader.objective)) return leader.objective;

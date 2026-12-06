@@ -1,4 +1,10 @@
-// Lógica del modo Conquista: banderas, captura proporcional a soldados, tickets y sangrado.
+// Lógica de las banderas y los tickets de los dos modos:
+//  - Conquista: captura proporcional a soldados, tickets y sangrado.
+//  - Avance: un bando ataca (azul, desde el sur) y el otro defiende. Las banderas se agrupan en sectores
+//    de sur a norte; solo se disputa el sector activo. Cuando el atacante tiene todas sus banderas, el
+//    sector cae, el atacante recibe refuerzos y se abre el siguiente. El defensor no tiene tickets
+//    (refuerzos sin límite); gana si el atacante se queda sin tickets, y el atacante gana tomando el último.
+//    Eventos: 'advance:sector' {index, total, fallen, attacker, defender}
 import * as THREE from 'three';
 import { FlagVisual } from './FlagVisual.js';
 
@@ -8,6 +14,16 @@ const MAX_MULT = 3;              // tope del multiplicador por superioridad num�
 const NEUTRAL_DECAY = 0.04;      // una bandera neutral sin nadie vuelve a 0 despacio
 const BLEED_PER_FLAG = 0.33;     // tickets/s por cada bandera de diferencia
 const EMIT_STEP = 0.02;          // umbral para emitir flag:progress
+export const MODES = ['conquista', 'avance'];
+const ADV_ATTACKER = 'blue';
+const ADV_DEFENDER = 'red';
+const ADV_SECTOR_SIZE = 2;       // banderas por sector (el último puede tener menos)
+const ADV_TICKETS = 0.75;        // tickets iniciales del atacante (fracción de ticketsPerTeam)
+const ADV_BONUS = 0.4;           // refuerzos al caer cada sector (fracción de ticketsPerTeam)
+const MODE_KEY = 'fda.mode';
+export function loadMode() { try { const m = localStorage.getItem(MODE_KEY); return MODES.includes(m) ? m : 'conquista'; } catch { return 'conquista'; } }
+export function saveMode(m) { try { localStorage.setItem(MODE_KEY, MODES.includes(m) ? m : 'conquista'); } catch { /* sin almacenamiento */ } }
+export const ADV_DEF_TICKETS = 9999; // el defensor no gasta tickets (el HUD lo muestra como ∞)
 
 const FALLBACK_FLAGS = [
   { id: 'A', name: 'Granja', x: -80, z: 110 },
@@ -25,7 +41,61 @@ export class Conquest {
     this.tickets = { blue: 0, red: 0 };
     this._bleedAcc = { blue: 0, red: 0 };
     this._wind = new THREE.Vector2(1, 0.3).normalize();
+    this.mode = 'conquista';
+    this.sectors = [];          // [[flag, flag], [flag], ...] de sur a norte
+    this.sector = 0;            // índice del sector activo (== sectors.length: el atacante ha ganado)
   }
+
+  // ───────────────────────── modo
+  setMode(mode) { this.mode = MODES.includes(mode) ? mode : 'conquista'; }
+  get isAdvance() { return this.mode === 'avance'; }
+  get attacker() { return this.isAdvance ? ADV_ATTACKER : null; }
+  get defender() { return this.isAdvance ? ADV_DEFENDER : null; }
+
+  _buildSectors() {
+    const south = [...this.flags].sort((a, b) => b.position.z - a.position.z);
+    this.sectors = [];
+    for (let i = 0; i < south.length; i += ADV_SECTOR_SIZE) this.sectors.push(south.slice(i, i + ADV_SECTOR_SIZE));
+    // un último sector de una sola bandera queda mejor que uno de tres; con 5 banderas: 2 · 2 · 1
+    for (const f of this.flags) f.sector = -1;
+    this.sectors.forEach((sec, i) => { for (const f of sec) f.sector = i; });
+  }
+
+  /** ¿Se puede disputar esta bandera ahora? (en Conquista, siempre). */
+  isActive(f) { return !this.isAdvance || (f && f.sector === this.sector); }
+  /** Sector de una bandera ya tomado por el atacante. */
+  isFallen(f) { return this.isAdvance && f && f.sector >= 0 && f.sector < this.sector; }
+  activeFlags() { return this.isAdvance ? (this.sectors[this.sector] || []) : this.flags; }
+
+  /** Cliente: aplica el sector que manda el anfitrión. */
+  applySector(index) {
+    if (!this.isAdvance || index === this.sector) return;
+    const prev = this.sector;
+    this.sector = index;
+    for (const f of this.flags) f.locked = !this.isActive(f);
+    if (index > prev) this._emitSector(true);
+  }
+
+  _emitSector(fallen) {
+    this.ctx.bus.emit('advance:sector', { index: this.sector, total: this.sectors.length, fallen, attacker: ADV_ATTACKER, defender: ADV_DEFENDER });
+  }
+
+  _checkSector() {
+    const sec = this.sectors[this.sector];
+    if (!sec || !sec.length) return;
+    if (!sec.every((f) => f.owner === ADV_ATTACKER)) return;
+    this.sector++;
+    for (const f of this.flags) f.locked = !this.isActive(f);
+    const { config } = this.ctx;
+    if (this.sector < this.sectors.length) {
+      this.tickets[ADV_ATTACKER] += Math.round(config.ticketsPerTeam * ADV_BONUS);
+      this.ctx.bus.emit('game:tickets', { blue: this.tickets.blue, red: this.tickets.red });
+    }
+    this._emitSector(true);
+  }
+
+  /** Avance: el atacante ha tomado todos los sectores. */
+  get attackerWon() { return this.isAdvance && this.sectors.length > 0 && this.sector >= this.sectors.length; }
 
   /** Crea las banderas a partir del mundo (con respaldo si world aún no las devuelve). */
   build() {
@@ -36,7 +106,7 @@ export class Conquest {
       src = FALLBACK_FLAGS.map((f) => ({ id: f.id, name: f.name, position: new THREE.Vector3(f.x, 0, f.z) }));
     }
     for (const f of this.flags) f.visual?.dispose();
-    this.flags = src.slice(0, 5).map((f, i) => {
+    this.flags = src.slice(0, 8).map((f, i) => {
       const p = f.position ? f.position.clone() : new THREE.Vector3(f.x || 0, 0, f.z || 0);
       try { p.y = physics.getHeightAt(p.x, p.z); } catch { /* sin terreno */ }
       const flag = {
@@ -68,7 +138,13 @@ export class Conquest {
     this.tickets.red = config.ticketsPerTeam;
     this._bleedAcc.blue = 0; this._bleedAcc.red = 0;
     for (const f of this.flags) this._setControl(f, 0, null);
-    if (this.flags.length >= 3) {
+    this._buildSectors();
+    this.sector = 0;
+    if (this.isAdvance) {
+      this.tickets[ADV_ATTACKER] = Math.round(config.ticketsPerTeam * ADV_TICKETS);
+      this.tickets[ADV_DEFENDER] = ADV_DEF_TICKETS;
+      for (const f of this.flags) this._setControl(f, -1, ADV_DEFENDER);
+    } else if (this.flags.length >= 3) {
       const bySouth = [...this.flags].sort((a, b) => b.position.z - a.position.z);
       this._setControl(bySouth[0], 1, 'blue');
       this._setControl(bySouth[bySouth.length - 1], -1, 'red');
@@ -76,6 +152,7 @@ export class Conquest {
     for (const f of this.flags) {
       f.capturingTeam = null; f.contested = false; f.counts.blue = 0; f.counts.red = 0;
       f._lastEmit = f.control; f._lastCapturing = null; f._prevOwner = null;
+      f.locked = !this.isActive(f);
       f.visual?.setState(f.control, config.teams);
     }
   }
@@ -100,6 +177,7 @@ export class Conquest {
 
   removeTickets(team, n) {
     if (!this.tickets[team] && this.tickets[team] !== 0) return;
+    if (team === this.defender) return; // Avance: el defensor tiene refuerzos sin límite
     const before = this.tickets[team];
     this.tickets[team] = Math.max(0, before - n);
     if (this.tickets[team] !== before) this.ctx.bus.emit('game:tickets', { blue: this.tickets.blue, red: this.tickets.red });
@@ -117,6 +195,7 @@ export class Conquest {
       }
       f.counts.blue = blue; f.counts.red = red;
       f.contested = blue > 0 && red > 0;
+      if (f.locked) { f.capturingTeam = null; continue; } // Avance: sector cerrado o ya tomado
       const diff = blue - red;
       let capturing = null;
       let delta = 0;
@@ -164,6 +243,8 @@ export class Conquest {
       }
       f.visual?.setState(f.control, config.teams);
     }
+
+    if (this.isAdvance) { this._checkSector(); return; } // sin sangrado en Avance
 
     // Sangrado: el equipo con menos banderas pierde tickets.
     const nb = this.countFlags('blue'), nr = this.countFlags('red');
