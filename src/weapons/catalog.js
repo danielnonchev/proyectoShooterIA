@@ -66,8 +66,8 @@ WEAPONS.push({
   damage: 0, rpm: 40, modes: ['single'], mag: 1, reserve: 3, chamber: false,
   spread: { hip: 0.03, ads: 0.003, move: 0.0025, shot: 0, max: 0, decay: 0.05 },
   recoil: { pitch: 0.045, yaw: 0.01, ads: 0.8 },
-  reload: { tac: 4.4, empty: 4.4 }, zoom: 1.5, scope: false, adsTime: 0.32, adsDepth: 0.17,
-  hip: [0.15, -0.165, -0.26], flash: 2.2, casing: 0, shake: 0.4,
+  reload: { tac: 4.4, empty: 4.4 }, zoom: 1.5, scope: false, adsTime: 0.32, adsDepth: 0.22,
+  hip: [0.2, -0.16, -0.14], flash: 2.2, casing: 0, shake: 0.4,
   // Cohete: lento y con caída. `vehicle` es el daño base a blindados (luego cuenta el blindaje por zonas);
   // `damage` es el daño radial a la infantería.
   rocket: { speed: 58, gravity: 3.2, life: 6, damage: 85, radius: 4.2, vehicle: 230 },

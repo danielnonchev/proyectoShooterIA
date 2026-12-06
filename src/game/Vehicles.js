@@ -19,6 +19,7 @@
 //   Vg puntería de la ametralladora {id, a:[yaw, pitch]} · Vl cohete lanzado (réplica) · Vm mina detonada (réplica)
 import * as THREE from 'three';
 import { smokePuff, flame } from '../effects/recipes.js';
+import { buildJeepModel, JEEP_DIM } from './jeepModel.js';
 
 // Ametralladora montada (plaza del artillero en jeep y tanque)
 const MG = {
@@ -28,18 +29,22 @@ const MG = {
 
 export const VEHICLE_TYPES = {
   jeep: {
-    id: 'jeep', name: 'Jeep de mando', hp: 420, maxSpeed: 23, reverse: 7, accel: 8.5, brake: 20, drag: 2.6,
+    id: 'jeep', name: 'Jeep de mando', hp: 420, maxSpeed: 23.5, reverse: 7, accel: 8.5, brake: 17, drag: 2.6,
     turn: 1.75, len: 4.1, wid: 1.95, hgt: 1.75, camDist: 7.2, camH: 2.2,
+    // Manejo con ruedas (ver _wheeledDrive): marchas con su velocidad tope y aceleración, cambio con pausa
+    wheeled: true,
+    gears: [{ top: 6.5, acc: 8.6 }, { top: 12, acc: 6.8 }, { top: 18, acc: 5.2 }, { top: 24, acc: 3.9 }],
+    shiftTime: 0.32, grip: 1.35,
     armored: false, dmgMul: 1.4, crush: ['wood', 'fence', 'hay', 'cloth', 'foliage'],
     // Plazas: p = pies del ocupante (espacio local de `parent`), side = puerta por la que se baja (-1 izq., 1 der.)
     seats: [
-      { name: 'Conductor', role: 'driver', parent: 'body', p: [-0.42, 0.2, 0.05], side: -1 },
-      { name: 'Ametrallador', role: 'gunner', parent: 'body', p: [0, 0.62, 1.25], side: -1 },
-      { name: 'Copiloto', role: 'passenger', parent: 'body', p: [0.42, 0.2, 0.05], side: 1 },
-      { name: 'Pasajero', role: 'passenger', parent: 'body', p: [0.55, 0.45, 1.5], side: 1 },
+      { name: 'Conductor', role: 'driver', parent: 'body', p: [-0.4, 0.2, 0.08], side: -1 },
+      { name: 'Ametrallador', role: 'gunner', parent: 'body', p: [0, 0.62, 1.1], side: -1 },
+      { name: 'Copiloto', role: 'passenger', parent: 'body', p: [0.4, 0.2, 0.08], side: 1 },
+      { name: 'Pasajero', role: 'passenger', parent: 'body', p: [0.62, 0.45, 1.25], side: 1 },
     ],
-    mg: { parent: 'body', p: [0, 1.66, 0.7], pitch: [-0.32, 0.6] },
-    engine: [0, 1.3, -1.25],        // capó: de aquí sale el humo del motor
+    mg: { parent: 'body', p: [0, 1.6, 0.68], pitch: [-0.32, 0.6] },
+    engine: [0, 1.3, -1.15],        // capó: de aquí sale el humo del motor
     respawnAt: 'front',             // reaparece en la bandera propia más adelantada (o en la base)
   },
   tank: {
@@ -65,6 +70,18 @@ export const VEHICLE_TYPES = {
 const SIGHT_FOV = 17;
 const SIGHT_RANGES = [200, 400, 600, 800];
 const CRIPPLED_AT = 0.35;              // por debajo de este % de vida, orugas dañadas: va a media velocidad
+
+// Superficies para el jeep: mu = agarre, roll = resistencia a rodar (m/s²), visc = resistencia que crece
+// con la velocidad, slide = ángulo de derrape (rad) al que se llega con el volante a tope, bump = amplitud
+// de los baches (m), dust = color del polvo que levanta al derrapar.
+const SURF = {
+  asphalt: { mu: 1.25, slide: 0.16, roll: 0.35, visc: 0, bump: 0.006, dust: null },
+  rock: { mu: 0.95, slide: 0.26, roll: 0.6, visc: 0.01, bump: 0.05, dust: [0.55, 0.52, 0.47] },
+  dirt: { mu: 0.85, slide: 0.32, roll: 0.5, visc: 0.015, bump: 0.032, dust: [0.66, 0.56, 0.42] },
+  grass: { mu: 0.72, slide: 0.36, roll: 0.55, visc: 0.02, bump: 0.026, dust: [0.5, 0.48, 0.34] },
+  mud: { mu: 0.42, slide: 0.5, roll: 1.1, visc: 0.08, bump: 0.04, dust: [0.36, 0.28, 0.2] },
+};
+const ANIM_RANGE = 130;                // más lejos no se animan suspensión ni balanceo
 
 const RESPAWN_TIME = 40;               // destruido → reaparece (el casco calcinado se queda hasta entonces)
 const SINK_TIME = 1.6;                 // últimos segundos: el pecio se hunde en el suelo antes de desaparecer
@@ -166,52 +183,18 @@ function addSeats(T, parts, M, figs) {
 function buildJeep(team) {
   const M = mats();
   const T = VEHICLE_TYPES.jeep;
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
-  // Chasis y carrocería (frente hacia -Z)
-  box(body, 1.75, 0.5, 3.7, M.olive, 0, 0.72, 0);
-  box(body, 1.6, 0.42, 1.3, M.olive, 0, 1.1, -1.15);              // capó
-  box(body, 1.62, 0.36, 0.12, M.steel, 0, 0.95, -1.86);           // calandra
-  for (let i = -3; i <= 3; i++) box(body, 0.06, 0.28, 0.04, M.oliveDark, i * 0.2, 0.97, -1.93);
-  box(body, 1.7, 0.08, 0.06, M.steel, 0, 1.62, -0.48);           // marco del parabrisas
-  box(body, 0.06, 0.55, 0.06, M.steel, -0.82, 1.34, -0.48);
-  box(body, 0.06, 0.55, 0.06, M.steel, 0.82, 1.34, -0.48);
-  box(body, 1.58, 0.48, 0.02, M.glass, 0, 1.36, -0.48);
-  box(body, 0.6, 0.12, 0.55, M.seat, -0.42, 1.03, 0.1);             // asientos
-  box(body, 0.6, 0.12, 0.55, M.seat, 0.42, 1.03, 0.1);
-  box(body, 0.6, 0.5, 0.1, M.seat, -0.42, 1.3, 0.38);
-  box(body, 0.6, 0.5, 0.1, M.seat, 0.42, 1.3, 0.38);
-  box(body, 1.6, 0.3, 0.9, M.oliveDark, 0, 1.12, 1.3);            // banco trasero
-  cyl(body, 0.36, 0.22, M.rubber, 0, 1.25, 1.95, 'z');           // rueda de repuesto
-  cyl(body, 0.02, 1.0, M.steel, 0.7, 1.75, 1.6, 'y', 6);          // antena
-  box(body, 0.03, 0.03, 1.5, M.steel, -0.7, 2.05, 1.6).rotation.x = 0.3;
-  // guardabarros
-  for (const s of [-1, 1]) { box(body, 0.32, 0.08, 1.0, M.olive, s * 0.95, 1.0, -1.25); box(body, 0.32, 0.08, 1.0, M.olive, s * 0.95, 1.0, 1.25); }
-  // Marcas del bando
-  const tm = team === 'red' ? M.red : M.blue;
-  box(body, 0.5, 0.02, 0.5, M.star, 0, 1.32, -1.15);
-  box(body, 1.62, 0.1, 0.02, tm, 0, 0.82, 1.86);
-  for (const s of [-1, 1]) box(body, 0.02, 0.12, 0.8, tm, s * 0.885, 0.8, 0.5);
-  // Ruedas
-  const wheels = [];
-  for (const [x, z] of [[-0.92, -1.25], [0.92, -1.25], [-0.92, 1.25], [0.92, 1.25]]) {
-    const w = new THREE.Group(); w.position.set(x, 0.42, z);
-    const t = cyl(w, 0.42, 0.32, M.rubber, 0, 0, 0, 'x', 16);
-    cyl(w, 0.2, 0.34, M.oliveDark, 0, 0, 0, 'x', 10);
-    t.userData.tire = true;
-    body.add(w); wheels.push(w);
-  }
-  // Ametralladora sobre pivote, entre los asientos delanteros y el banco
-  cyl(body, 0.04, 0.72, M.steel, 0, 1.3, T.mg.p[2], 'y', 8);
+  const { root, body, chassis, wheels } = buildJeepModel(team);
+  // Ametralladora sobre el pedestal, entre los asientos delanteros y el banco
   const mg = buildMG(M);
   mg.yaw.position.set(...T.mg.p);
   body.add(mg.yaw);
-  // Ocupantes
+  // Ocupantes sentados (el artillero cuelga de la ametralladora y la sigue al girar)
   const figs = [];
   for (const i of [0, 2, 3]) {
     const f = driverFigure(M);
     const s = T.seats[i].p;
-    f.position.set(s[0], i === 3 ? 1.22 : 1.0, s[2] + (i === 3 ? 0 : 0.07));
+    if (i === 3) { f.position.set(s[0] - 0.06, 1.03, s[2] - 0.05); f.rotation.y = -0.5; }
+    else f.position.set(s[0], 0.97, s[2] + 0.03);
     f.visible = false;
     body.add(f);
     figs[i] = f;
@@ -219,7 +202,7 @@ function buildJeep(team) {
   figs[1] = gunnerFigure(M);
   mg.yaw.add(figs[1]);
   const { anchors } = addSeats(T, { body }, M, figs);
-  return { root, body, wheels, turret: null, gun: null, muzzle: null, mg, figs, anchors };
+  return { root, body, chassis, wheels, turret: null, gun: null, muzzle: null, mg, figs, anchors };
 }
 
 function buildTank(team) {
@@ -403,7 +386,11 @@ export class Vehicles {
       net: null, ramCd: new Map(), wheelSpin: 0, smoke: null, burnFx: 0,
       mgYaw: yaw, mgPitch: 0, mgHeat: 0, mgLocked: false, mgNet: null, shotN: 0,
       dmgAcc: 0, fireAcc: 0, repAcc: 0, repSendAcc: 0,
+      // Jeep: deslizamiento lateral, marchas, suelo bajo cada rueda y animación de suspensión
+      lat: 0, gear: 0, shiftT: 0, rpm: 0, thrS: 0, surf: 'dirt', surfT: 0, dustAcc: 0,
+      gh: [0, 0, 0, 0], anim: null,
     };
+    if (mesh.chassis) v.anim = { roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0, yawPrev: yaw, yawRate: 0, spPrev: 0, acc: 0, dist: 0, steer: 0, air: false };
     this.list.push(v);
     this.byId.set(id, v);
     this._groundSnap(v, true);
@@ -449,15 +436,16 @@ export class Vehicles {
     const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
     const fx = -s, fz = -c;             // adelante
     const rx = c, rz = -s;              // derecha
-    const hl = T.len * 0.4, hw = T.wid * 0.45;
+    const hl = T.wheeled ? JEEP_DIM.axleZ : T.len * 0.4, hw = T.wheeled ? JEEP_DIM.track : T.wid * 0.45;
     const y0 = v.pos.y;
     const hFL = this._groundAt(v.pos.x + fx * hl - rx * hw, v.pos.z + fz * hl - rz * hw, y0, v.id);
     const hFR = this._groundAt(v.pos.x + fx * hl + rx * hw, v.pos.z + fz * hl + rz * hw, y0, v.id);
     const hBL = this._groundAt(v.pos.x - fx * hl - rx * hw, v.pos.z - fz * hl - rz * hw, y0, v.id);
     const hBR = this._groundAt(v.pos.x - fx * hl + rx * hw, v.pos.z - fz * hl + rz * hw, y0, v.id);
     const ground = (hFL + hFR + hBL + hBR) / 4;
+    const gh = v.gh; gh[0] = hFL; gh[1] = hFR; gh[2] = hBL; gh[3] = hBR; v.ghFresh = true;
     const pitchT = Math.atan2((hFL + hFR) / 2 - (hBL + hBR) / 2, hl * 2);
-    const rollT = Math.atan2((hBL + hFL) / 2 - (hBR + hFR) / 2, hw * 2);
+    const rollT = Math.atan2((hBR + hFR) / 2 - (hBL + hFL) / 2, hw * 2);     // roll > 0: lado derecho más alto
     if (snap || !dt) { v.pos.y = ground; v.vy = 0; v.pitch = pitchT; v.roll = rollT; v.grounded = true; return ground; }
     // Solo despega si venía subiendo de verdad (rampa/cresta); los escalones bajos se siguen sin saltar
     if (!v.grounded || (v.pos.y > ground + 0.08 && v.vy > 2.5)) {
@@ -467,6 +455,7 @@ export class Vehicles {
       v.grounded = false;
       if (v.pos.y <= ground + 0.02) {
         if (v.vy < -10) this.damage(v, (-v.vy - 10) * 25, v.driver, 'impact');
+        if (v.anim) v.anim.heaveV += Math.max(-4, v.vy * 0.45);          // la carrocería rebota al caer
         v.pos.y = ground; v.vy = 0; v.grounded = true;
       }
     } else {
@@ -493,7 +482,7 @@ export class Vehicles {
       v.mesh.turret.rotation.y = angDiff(v.turretYaw, v.yaw);
       v.mesh.gun.rotation.x = v.gunPitch;
     }
-    for (const w of v.mesh.wheels) w.children[0].rotation.x = v.wheelSpin;
+    for (const w of v.mesh.wheels) w.spin.rotation.x = v.wheelSpin;
     this._syncMg(v);
     const figs = v.mesh.figs;
     for (let i = 0; i < figs.length; i++) if (figs[i]) figs[i].visible = !!v.seats[i].net && v.alive;
@@ -755,7 +744,7 @@ export class Vehicles {
     if (!ent) return;
     this._seatWorld(v, i, ent.position);
     const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
-    ent.velocity.set(-s * v.speed, v.vy, -c * v.speed);
+    ent.velocity.set(-s * v.speed + c * v.lat, v.vy, -c * v.speed - s * v.lat);
   }
 
   // ───────────────────────── En el vehículo (llamado desde PlayerSystem) ─────────────────────────
@@ -837,6 +826,8 @@ export class Vehicles {
     v.steer += (steerIn - v.steer) * Math.min(1, dt * (T.steerResp || 4));
     if (T.gun && live && input.mousePressed(2)) this._setSight(!this.sight);
 
+    if (T.wheeled) { this._wheeledDrive(v, dt, thr, hand); this._afterDrive(v, dt, live); return; }
+
     // Velocidad (orugas dañadas: tope a media velocidad)
     const crippled = T.armored && v.hp / T.hp < CRIPPLED_AT;
     // El agua del arroyo frena (el jeep mucho más que el tanque)
@@ -872,8 +863,12 @@ export class Vehicles {
     this._groundSnap(v, false, dt);
     this._ram(v);
     v.wheelSpin -= sp * dt / 0.42;
+    this._afterDrive(v, dt, live);
+  }
 
-    // Torreta y cañón
+  /** Torreta, cañón, colisionador, malla y posición del conductor (común a jeep y tanque). */
+  _afterDrive(v, dt, live) {
+    const { input } = this.ctx;
     const pl = this.ctx.systems.player;
     if (v.T.gun) {
       if (this.sight) this._aimSight(v, pl, dt);
@@ -884,6 +879,193 @@ export class Vehicles {
     this._updateCollider(v);
     this._syncMesh(v);
     this._placeOccupant(v, 0, this.ctx.systems.player.entity);
+  }
+
+  // ───────────────────────── Jeep: manejo con ruedas ─────────────────────────
+  /** Suelo bajo el jeep (tipo y profundidad del agua); con 10 muestras por segundo basta. */
+  _sampleSurface(v, dt) {
+    v.surfT -= dt;
+    if (v.surfT > 0) return;
+    v.surfT = 0.1;
+    v.surf = this.ctx.physics.getSurfaceAt(v.pos.x, v.pos.z) || 'dirt';
+    v.wd = this.ctx.systems.world?.waterDepthAt?.(v.pos.x, v.pos.z) || 0;
+  }
+
+  /**
+   * Jeep: marchas con aceleración progresiva, tracción y agarre según el suelo (derrapa en tierra y hierba,
+   * patina en barro y agua), freno de mano que suelta la trasera. v.speed = velocidad hacia delante y
+   * v.lat = deslizamiento lateral (positivo a la derecha). No vuelca: la inclinación sale del terreno.
+   */
+  _wheeledDrive(v, dt, thr, hand) {
+    const T = v.T, G = T.gears;
+    this._sampleSurface(v, dt);
+    const S0 = SURF[v.surf] || SURF.dirt;
+    const wet = Math.min(1, (v.wd || 0) / 0.5);
+    const mu = S0.mu * (1 - 0.35 * wet);
+    const tract = mu * 9.81 * 0.8;                        // tracción máxima de las cuatro ruedas (m/s²)
+    let sp = v.speed;
+    // Acelerador progresivo: el pie no llega a fondo de golpe
+    const want = Math.abs(thr);
+    v.thrS += (want - v.thrS) * Math.min(1, dt * (want > v.thrS ? 2.4 : 7));
+    if (v.shiftT > 0) v.shiftT -= dt;
+    let a = 0;
+    if (thr > 0 && sp >= -0.3) {
+      const g = G[v.gear];
+      const rpm = Math.max(0, sp) / g.top;
+      if (rpm > 0.96 && v.gear < G.length - 1 && v.shiftT <= 0) { v.gear++; v.shiftT = T.shiftTime; }
+      // Par: flojo muy abajo, lleno en medio, se corta al llegar al tope de la marcha
+      const torque = rpm > 1.02 ? 0 : 0.72 + 0.38 * Math.sin(Math.PI * Math.min(1, rpm * 0.9 + 0.1));
+      a = v.shiftT > 0 ? 0.1 : G[v.gear].acc * torque * v.thrS;
+    } else if (thr < 0 && sp > 0.3) a = -T.brake * (0.45 + 0.55 * v.thrS);   // freno
+    else if (thr < 0) { v.gear = 0; a = -5 * v.thrS; }                          // marcha atrás
+    else if (thr > 0) a = T.brake;                                               // frena la marcha atrás
+    while (v.gear > 0 && Math.abs(sp) < G[v.gear - 1].top * 0.72) v.gear--;      // reduce solo
+    const spin = Math.abs(a) > tract * 1.05;             // las ruedas patinan (barro, agua, arrancada fuerte)
+    a = THREE.MathUtils.clamp(a, -tract * 1.15, tract);
+    // Resistencias: rodadura y barro o agua (crecen con la velocidad), aire, pendiente
+    const res = S0.roll + wet * 1.6 + (S0.visc + wet * 0.15) * Math.abs(sp) + 0.0034 * sp * sp;
+    sp += a * dt;
+    if (hand) sp -= Math.sign(sp) * Math.min(Math.abs(sp), tract * 1.1 * dt);
+    sp -= Math.sign(sp) * Math.min(Math.abs(sp), res * dt * (thr === 0 ? 1.4 : 1));
+    sp -= Math.sin(v.pitch) * 9.81 * dt * 0.6;
+    if (v.pitch > 0.62 && sp > 0) sp = Math.min(sp, 1.2);                       // demasiado empinado
+    sp = THREE.MathUtils.clamp(sp, -T.reverse, T.maxSpeed);
+    if (!v.grounded) sp = v.speed * (1 - 0.03 * dt);                            // en el aire no tracciona
+    // Revoluciones (sonido): bajan al meter la siguiente marcha y suben en vacío si patina
+    const rpmT = sp < -0.3 ? Math.min(1, -sp / T.reverse) : Math.min(1.05, Math.max(0.12, sp / G[v.gear].top));
+    v.rpm += (Math.max(rpmT, spin ? 0.95 * v.thrS : 0, v.thrS * 0.3) - v.rpm) * Math.min(1, dt * 8);
+
+    // Dirección: las ruedas giran menos cuanto más rápido (0,55 rad parado → ~0,12 a tope)
+    const ax = Math.abs(sp);
+    const delta = v.steer * 0.55 / (1 + ax * 0.16);
+    let yawRate = sp * Math.tan(delta) / JEEP_DIM.wheelbase;
+    if (hand && ax > 2) yawRate *= 1.45;                 // el freno de mano suelta la trasera
+    if (!v.grounded) yawRate *= 0.15;
+    // Cuanto más cruzado va, menos gira el morro: el derrape se estabiliza (más ángulo en suelo suelto)
+    if (v.lat && Math.sign(v.lat) === Math.sign(yawRate * sp)) {
+      const beta = Math.atan2(Math.abs(v.lat), Math.max(2, ax));
+      yawRate *= Math.max(0.15, 1 - beta / (S0.slide + wet * 0.2 + (hand ? 0.3 : 0)));
+    }
+    v.yaw += yawRate * dt;
+    // La velocidad no gira con el morro: lo que el agarre no puede corregir queda como derrape lateral
+    v.lat += yawRate * dt * sp;
+    const gripDt = mu * 9.81 * T.grip * (hand ? 0.5 : 1) * (v.grounded ? 1 : 0.05) * dt;
+    const over = Math.abs(v.lat) - gripDt;
+    if (over <= 0) v.lat = 0;
+    else {
+      v.lat -= Math.sign(v.lat) * gripDt;
+      sp -= Math.sign(sp) * Math.min(Math.abs(sp), Math.min(3, Math.abs(v.lat)) * 0.45 * dt);   // derrapar frena
+    }
+    v.lat = THREE.MathUtils.clamp(v.lat, -11, 11);
+    v.speed = sp;
+    v.steerVis = delta;
+
+    // Avance + colisiones
+    const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    v.pos.x += (-s * sp + c * v.lat) * dt;
+    v.pos.z += (-c * sp - s * v.lat) * dt;
+    this._collide(v, dt);
+    this.ctx.physics.clampToBounds?.(v.pos, 4);
+    this._groundSnap(v, false, dt);
+    this._ram(v);
+    v.wheelSpin -= (spin && thr > 0 ? Math.max(sp, 3) * 1.7 : sp) * dt / JEEP_DIM.wheelR;
+    this._dust(v, dt, spin && thr !== 0, Math.abs(v.lat));
+  }
+
+  /** Polvo o barro que levantan las ruedas traseras al patinar o derrapar (escala con la calidad). */
+  _dust(v, dt, spin, slide) {
+    const S0 = SURF[v.surf];
+    const fx = this.ctx.systems.effects;
+    if (!S0?.dust || !fx?.particles || (!spin && slide < 1.2)) return;
+    const q = Math.min(1, Math.max(0.25, (this.ctx.config.preset?.maxParticles || 5000) / 5000)) * (fx.priority ? fx.priority(0) : 1);
+    v.dustAcc += dt * (spin ? 10 : 7 + slide) * q;
+    if (v.dustAcc < 1) return;
+    const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    try {
+      while (v.dustAcc >= 1) {
+        v.dustAcc -= 1;
+        const lx = (Math.random() < 0.5 ? -1 : 1) * JEEP_DIM.track, lz = JEEP_DIM.axleZ + 0.2;
+        const x = v.pos.x + c * lx + s * lz, z = v.pos.z - s * lx + c * lz;
+        const gy = this.ctx.physics.getHeightAt(x, z);
+        smokePuff(fx, x, gy + 0.2, z, v.surf === 'mud' ? 0.32 : 0.42, 1,
+          { color: S0.dust, life: 1.7, rise: 0.45, alpha: v.surf === 'mud' ? 0.6 : 0.42, grow: 0.5, ground: gy, wind: 1 });
+      }
+    } catch { v.dustAcc = 0; }
+  }
+
+  /**
+   * Suspensión, balanceo y cabeceo visibles del jeep. Sirve igual para el que conduce otro jugador: la
+   * velocidad de giro y la aceleración se miden de la posición replicada. Ruedas al suelo, la carrocería se
+   * inclina hacia fuera en las curvas, cabecea al frenar y acelerar y rebota en los baches.
+   */
+  _jeepAnim(v, dt) {
+    const A = v.anim;
+    if (dt <= 0) return;
+    const yr = angDiff(v.yaw, A.yawPrev) / dt; A.yawPrev = v.yaw;
+    A.yawRate += (THREE.MathUtils.clamp(yr, -3, 3) - A.yawRate) * Math.min(1, dt * 8);
+    const ac = (v.speed - A.spPrev) / dt; A.spPrev = v.speed;
+    A.acc += (THREE.MathUtils.clamp(ac, -15, 12) - A.acc) * Math.min(1, dt * 6);
+    A.dist += v.speed * dt;
+    const cam = this.ctx.camera.position;
+    const mine = v === this.current;
+    if (!mine && (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2 > ANIM_RANGE * ANIM_RANGE) return;
+    if (!mine) this._sampleSurface(v, dt);
+    const sp = v.speed;
+    // Objetivos: hacia fuera en las curvas, morro abajo al frenar y arriba al acelerar
+    const rollT = THREE.MathUtils.clamp(-sp * A.yawRate * 0.0042, -0.085, 0.085);
+    const pitchT = THREE.MathUtils.clamp(A.acc * 0.0042, -0.055, 0.04);
+    const W = 9, Z = 0.42, k = Math.min(dt, 0.05);
+    A.rollV += ((rollT - A.roll) * W * W - 2 * Z * W * A.rollV) * k; A.roll += A.rollV * k;
+    A.pitchV += ((pitchT - A.pitch) * W * W - 2 * Z * W * A.pitchV) * k; A.pitch += A.pitchV * k;
+    // Suelo bajo cada rueda: el que midió la simulación o, si el jeep va replicado, el del terreno
+    const gh = v.gh;
+    const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    const wheels = v.mesh.wheels;
+    if (!v.ghFresh && (Math.abs(sp) > 0.3 || !A.init)) {
+      const hf = this.ctx.physics;
+      for (let i = 0; i < 4; i++) {
+        const w = wheels[i];
+        gh[i] = hf.getHeightAt(v.pos.x + c * w.x + s * w.z, v.pos.z - s * w.x + c * w.z);
+      }
+    }
+    v.ghFresh = false; A.init = true;
+    // Baches: ruido por rueda según la distancia recorrida (las traseras repiten lo de las delanteras)
+    const S0 = SURF[v.surf] || SURF.dirt;
+    const amp = S0.bump * Math.min(1, Math.abs(sp) / 7) * (v.grounded === false ? 0 : 1);
+    const sinP = Math.sin(v.pitch), sinR = Math.sin(v.roll);
+    let sum = 0, front = 0, right = 0;
+    for (let i = 0; i < 4; i++) {
+      const w = wheels[i];
+      const d = A.dist - (w.front ? 0 : JEEP_DIM.wheelbase);
+      const seed = w.side > 0 ? 1.7 : 0;
+      const bump = amp * (0.6 * Math.sin(d * 2.7 + seed) + 0.4 * Math.sin(d * 6.3 + seed * 2.3));
+      const res = gh[i] - v.pos.y - (-w.z * sinP + w.x * sinR);
+      const target = THREE.MathUtils.clamp(res + bump, -0.16, 0.11);
+      w.susp += (target - w.susp) * Math.min(1, dt * 22);
+      w.pivot.position.y = w.y0 + w.susp;
+      if (w.front) w.pivot.rotation.y = A.steer;
+      sum += w.susp; front += w.front ? w.susp : -w.susp; right += w.side * w.susp;
+    }
+    // Rueda delantera: la del conductor local la sabemos; la de los demás se deduce del giro
+    const st = mine && this.seat === 0 ? (v.steerVis || 0)
+      : Math.abs(sp) > 0.8 ? THREE.MathUtils.clamp(Math.atan(A.yawRate * JEEP_DIM.wheelbase / sp), -0.4, 0.4) : A.steer;
+    A.steer += (THREE.MathUtils.clamp(st, -0.4, 0.4) - A.steer) * Math.min(1, dt * 10);
+    // Bote vertical de la carrocería: sigue a las ruedas con retraso y rebote
+    const heaveT = sum / 4 * 0.6;
+    A.heaveV += ((heaveT - A.heave) * 140 - 2 * 0.35 * 11.8 * A.heaveV) * k; A.heave += A.heaveV * k;
+    A.heave = THREE.MathUtils.clamp(A.heave, -0.12, 0.12);
+    const body = v.mesh.body;
+    body.position.y = A.heave;
+    body.rotation.x = A.pitch + front / 2 / JEEP_DIM.wheelbase * 0.5;
+    body.rotation.z = A.roll + right / 2 / (2 * JEEP_DIM.track) * 0.5;
+  }
+
+  _jeepReset(v) {
+    const A = v.anim;
+    Object.assign(A, { roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0, yawPrev: v.yaw, yawRate: 0, spPrev: 0, acc: 0, steer: 0, init: false });
+    v.lat = 0; v.gear = 0; v.shiftT = 0; v.rpm = 0; v.thrS = 0;
+    for (const w of v.mesh.wheels) { w.susp = 0; w.pivot.position.y = w.y0; w.pivot.rotation.set(0, 0, 0); }
+    v.mesh.body.position.set(0, 0, 0); v.mesh.body.rotation.set(0, 0, 0);
   }
 
   /** Orienta la torreta hacia el punto al que mira la cámara (con compensación balística). */
@@ -1016,6 +1198,7 @@ export class Vehicles {
           if (dist > 1e-4) { nx = dx / dist; nz = dz / dist; push = r - dist; }
           else { nx = -fx * k; nz = -fz * k; push = r; }
           v.pos.x += nx * push; v.pos.z += nz * push;
+          if (v.lat) v.lat *= 0.8;
           const into = -(fx * nx + fz * nz) * v.speed;
           if (into > 0) { hitSpeed = Math.max(hitSpeed, into); }
           any = true;
@@ -1244,7 +1427,12 @@ export class Vehicles {
       const t = v.mesh.turret;
       t.position.y += 0.22; t.position.x += 0.15;
       t.rotation.set(-0.12, t.rotation.y + 0.5, 0.2);
-    } else { v.roll += 0.14; v.pitch -= 0.05; }
+    } else {
+      v.roll += 0.14; v.pitch -= 0.05; v.lat = 0;
+      // Ruedas reventadas y torcidas
+      const w = v.mesh.wheels;
+      if (w.length) { w[1].pivot.rotation.z = 0.32; w[1].pivot.position.y -= 0.12; w[2].pivot.rotation.z = -0.22; }
+    }
     for (const f of v.mesh.figs) if (f) f.visible = false;
     const p = v.pos.clone(); p.y += 1.2;
     const pe = this.ctx.systems.player?.entity;
@@ -1316,6 +1504,7 @@ export class Vehicles {
     v.dmgAcc = 0; v.fireAcc = 0; v.repAcc = 0;
     setBurnt(v.mesh.root, false);
     if (v.mesh.turret) { v.mesh.turret.position.copy(v.mesh.turretPos); v.mesh.turret.rotation.set(0, 0, 0); }
+    if (v.anim) this._jeepReset(v);
     v.mesh.root.visible = true;
     for (let i = 0; i < v.seats.length; i++) this._clearSeat(v, i);
     this._groundSnap(v, true);
@@ -1382,6 +1571,7 @@ export class Vehicles {
         for (const s of v.seats) if (s.net && !s.ent) { s.ent = this.net._entity(s.net); if (s.ent) s.ent.inVehicle = v; }
       }
       this._damageFx(v, dt);
+      if (v.anim) this._jeepAnim(v, dt);
       // Ametralladora de un artillero remoto (o sin artillero: vuelve al frente)
       const localGunner = v === this.current && this.seat === 1;
       if (!localGunner) {
@@ -1402,13 +1592,15 @@ export class Vehicles {
         v.turretYaw += angDiff(n.ty, v.turretYaw) * k;
         v.gunPitch += (n.gp - v.gunPitch) * k;
         v.speed = n.sp;
-        v.wheelSpin -= v.speed * dt / 0.42;
+        v.wheelSpin -= v.speed * dt / JEEP_DIM.wheelR;
         this._updateCollider(v);
-      } else if (!v.driverNet && (Math.abs(v.speed) > 0.05 || !v.grounded)) {
+      } else if (!v.driverNet && (Math.abs(v.speed) > 0.05 || v.lat || !v.grounded)) {
         // Sin conductor: se detiene por inercia
         v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), v.T.drag * 2 * dt);
-        v.pos.x += -Math.sin(v.yaw) * v.speed * dt;
-        v.pos.z += -Math.cos(v.yaw) * v.speed * dt;
+        v.lat -= Math.sign(v.lat) * Math.min(Math.abs(v.lat), 9 * dt);
+        v.pos.x += -Math.sin(v.yaw) * v.speed * dt + Math.cos(v.yaw) * v.lat * dt;
+        v.pos.z += -Math.cos(v.yaw) * v.speed * dt - Math.sin(v.yaw) * v.lat * dt;
+        if (Math.abs(v.lat) < 0.05) v.lat = 0;
         this._collide(v, dt);
         this._groundSnap(v, false, dt);
         this._updateCollider(v);
@@ -1472,7 +1664,7 @@ export class Vehicles {
       pl.pitch = THREE.MathUtils.clamp(pl.pitch, -0.55, 0.5);
     } else {
       pl.pitch = THREE.MathUtils.clamp(pl.pitch, -0.55, 0.5);
-      target.copy(v.pos); target.y += T.camH * 0.75;
+      target.copy(v.pos); target.y += T.camH * 0.75 + (v.anim ? v.anim.heave * 0.6 : 0);
     }
     const yaw = pl.yaw + ry, pitch = pl.pitch + rx;
     _d.set(0, 0, -1).applyEuler(_e.set(pitch, yaw, 0, 'YXZ'));
@@ -1520,7 +1712,7 @@ export class Vehicles {
     const e = this._engine;
     const ac = this.ctx.systems.audio?.ac;
     if (!e || !ac) return;
-    const k = Math.min(1, Math.abs(v.speed) / v.T.maxSpeed);
+    const k = v.T.wheeled ? v.rpm : Math.min(1, Math.abs(v.speed) / v.T.maxSpeed);
     const tank = v.type === 'tank';
     const base = tank ? 34 : 52;
     const f = base + k * (tank ? 38 : 95);
