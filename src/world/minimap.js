@@ -1,19 +1,26 @@
-// Vista cenital 512x512 del mapa (-200..200) pintada a partir del heightfield y los mapas de mezcla.
-import { BUILDINGS, TRENCHES, CATHEDRAL, WINDMILL, BRIDGE, BASES, FIELD_WALLS, SILO, WATER_TOWER, BUNKERS, CONTAINERS, OBS_TOWERS } from './layout.js';
+// Vista cenital del mapa jugable (-PLAY_X..PLAY_X × -PLAY_Z..PLAY_Z, 512 px de alto, mismo m/px en los dos ejes)
+// pintada a partir del heightfield y los mapas de mezcla. markCollapse() la retoca tras un derrumbe.
+import {
+  BUILDINGS, TRENCHES, CATHEDRAL, WINDMILL, BRIDGE, BASES, FIELD_WALLS, SILO, WATER_TOWER, BUNKERS, CONTAINERS, OBS_TOWERS,
+  PLAY_X, PLAY_Z, EXT_BUILDINGS, RAILWAY, STATION,
+} from './layout.js';
+
+const SH = 512, K = (PLAY_Z * 2) / SH, SW = Math.round((PLAY_X * 2) / K);
+const T = (x, z) => [(x + PLAY_X) / K, (z + PLAY_Z) / K];
 
 export function renderMinimap(hf, sunDir = [-0.5, 0.75, -0.35]) {
   if (typeof document === 'undefined') return null;
-  const S = 512, HALF = 200, k = (HALF * 2) / S;
+  const k = K;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = S;
+  canvas.width = SW; canvas.height = SH;
   const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(S, S);
+  const img = ctx.createImageData(SW, SH);
   const d = img.data;
   const l = Math.hypot(...sunDir), L = sunDir.map((v) => v / l);
   const n = [0, 1, 0];
-  for (let py = 0; py < S; py++) {
-    for (let px = 0; px < S; px++) {
-      const x = -HALF + (px + 0.5) * k, z = -HALF + (py + 0.5) * k;
+  for (let py = 0; py < SH; py++) {
+    for (let px = 0; px < SW; px++) {
+      const x = -PLAY_X + (px + 0.5) * k, z = -PLAY_Z + (py + 0.5) * k;
       const sp = hf.splatAt(x, z);
       let r = 86, g = 106, b = 52;                       // hierba
       if (sp) {
@@ -29,17 +36,25 @@ export function renderMinimap(hf, sunDir = [-0.5, 0.75, -0.35]) {
       hf.normalAt(x, z, n);
       const sh = Math.max(0, n[0] * L[0] + n[1] * L[1] + n[2] * L[2]);
       const f = 0.45 + 0.75 * sh;
-      const o = (py * S + px) * 4;
+      const o = (py * SW + px) * 4;
       d[o] = Math.min(255, r * f); d[o + 1] = Math.min(255, g * f); d[o + 2] = Math.min(255, b * f); d[o + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
-  const T = (x, z) => [(x + HALF) / k, (z + HALF) / k];
+  // Vía férrea (ampliación este): traviesas y carriles
+  ctx.lineCap = 'butt';
+  for (const [x, z0, z1] of [[RAILWAY.x, RAILWAY.z0, RAILWAY.z1], [RAILWAY.siding.x, RAILWAY.siding.z0, RAILWAY.siding.z1]]) {
+    const [ax, ay] = T(x, Math.max(-PLAY_Z, z0)), [, by] = T(x, Math.min(PLAY_Z, z1));
+    ctx.strokeStyle = 'rgba(70,64,58,0.95)'; ctx.lineWidth = 3.2; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, by); ctx.stroke();
+    ctx.strokeStyle = 'rgba(190,182,170,0.9)'; ctx.lineWidth = 1; ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, by); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  { const p = STATION.platform, [x, y] = T(p.x0, p.z0); ctx.fillStyle = 'rgba(150,146,138,0.95)'; ctx.fillRect(x, y, (p.x1 - p.x0) / k, (p.z1 - p.z0) / k); }
   // Edificios
   ctx.fillStyle = 'rgba(40,36,32,0.95)';
   ctx.strokeStyle = 'rgba(200,190,170,0.9)';
   ctx.lineWidth = 1;
-  for (const b of BUILDINGS) {
+  for (const b of [...BUILDINGS, ...EXT_BUILDINGS]) {
     const [x, y] = T(b.x - b.w / 2, b.z - b.d / 2);
     ctx.fillRect(x, y, b.w / k, b.d / k); ctx.strokeRect(x, y, b.w / k, b.d / k);
   }
@@ -80,8 +95,36 @@ export function renderMinimap(hf, sunDir = [-0.5, 0.75, -0.35]) {
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, b.r / k, 0, 7); ctx.fill();
   }
   // Viñeta suave en los bordes
-  const gr = ctx.createRadialGradient(S / 2, S / 2, S * 0.4, S / 2, S / 2, S * 0.75);
+  ctx.save();
+  ctx.translate(SW / 2, SH / 2); ctx.scale(SW / SH, 1);
+  const gr = ctx.createRadialGradient(0, 0, SH * 0.4, 0, 0, SH * 0.75);
   gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.35)');
-  ctx.fillStyle = gr; ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = gr; ctx.fillRect(-SH / 2, -SH / 2, SH, SH);
+  ctx.restore();
   return canvas;
+}
+
+/**
+ * Refleja un derrumbe en el minimapa (mismo canvas: el HUD y el mapa táctico lo ven al momento).
+ * kind 'bridge': el tablero desaparece (agua y cascotes); 'tower': montón de sillares en la plaza.
+ * bounds: {minX, maxX, minZ, maxZ} (como en los eventos world:*).
+ */
+export function markCollapse(canvas, kind, bounds) {
+  if (!canvas || !bounds) return;
+  const ctx = canvas.getContext('2d');
+  const [x0, y0] = T(bounds.minX, bounds.minZ), [x1, y1] = T(bounds.maxX, bounds.maxZ);
+  const rand = (() => { let a = Math.floor(x0 * 7 + y0 * 13); return () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
+  if (kind === 'bridge') {
+    const [bx, by] = T(BRIDGE.x - BRIDGE.w / 2, BRIDGE.z0 + 6), bh = (BRIDGE.z1 - BRIDGE.z0 - 12) / K;
+    ctx.fillStyle = 'rgba(58,74,78,0.95)';
+    ctx.fillRect(bx, by, BRIDGE.w / K, bh);
+  }
+  ctx.fillStyle = kind === 'bridge' ? 'rgba(128,122,112,0.95)' : 'rgba(150,140,124,0.95)';
+  const n = kind === 'bridge' ? 10 : 22;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + rand() * Math.max(1, x1 - x0), y = y0 + rand() * Math.max(1, y1 - y0), r = 0.8 + rand() * 1.6;
+    ctx.fillRect(x - r, y - r, r * 2, r * 1.6);
+  }
+  ctx.strokeStyle = 'rgba(30,26,22,0.6)'; ctx.lineWidth = 1;
+  ctx.strokeRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
 }

@@ -71,8 +71,86 @@ Calidad Alta, 1600×900, pixel ratio 1, sistemas de la escena del menú.
 - **Red:** un jugador que entra tarde ve caer la aguja y la torre al aplicar el historial. Se podría saltar la animación.
 
 ## Pendiente
-- El minimapa no refleja los derrumbes.
+- ~~El minimapa no refleja los derrumbes.~~ Hecho en la ola 2 (ver M4).
 - Los contenedores marítimos de D siguen en su sitio, como pidió el coordinador.
+
+## Ola 2 · M4: mapa más grande (banderas F y G)
+
+### Qué hay
+- **Límites:** la zona jugable pasa de ±200 × ±200 a **±290 (X) × ±200 (Z)**, con ampliación al oeste y al este.
+  - `layout.PLAY_X` / `PLAY_Z` alimentan `physics.setBounds`, así que NavGrid, Ambient, Battlefield, Artillery y Ballistics lo heredan.
+  - `world.getBounds()` lo usa el minimapa y el mapa táctico.
+  - La rejilla del terreno pasa a `HF_HALF = 336`.
+  - El borde se funde con la sierra a partir de |x| > 322.
+- **F · Caserío** (-252, 50), granja fortificada en una loma de unos 6 m:
+  - Edificios: casa de labor de mampostería, pajar de madera con portones y cobertizo de ladrillo.
+  - Patio cerrado con muros de piedra y portillos.
+  - Defensas: 4 nidos de sacos, alambradas.
+  - Atrezo: almiares, pacas, carros, cerca del corral, cajas, bidones y setos. Campos de cultivo alrededor.
+- **G · Estación** (251, -46), pequeña estación de tren:
+  - Edificios: estación de ladrillo de 2 plantas, almacén de mercancías de madera y garita de señales.
+  - Andén de hormigón con bordillo de piedra, escalones y letrero.
+  - Vía única de norte a sur (x = 268) con apartadero (x = 273). Tiene traviesas, carriles y balasto, sigue el terreno con pendiente suave y lleva postes de telégrafo cada 40 m.
+  - En el apartadero:
+    - 4 vagones de madera, algunos chamuscados.
+    - 2 plataformas cargadas de cajas.
+    - Un vagón volcado y quemado con humo.
+    - Una topera.
+  - Defensas: 4 nidos, sacos en el andén, alambradas y erizos.
+  - Nada moderno, sin contenedores ni grúas.
+- **Caminos de tierra:**
+  - Cada bandera nueva se une al camino más cercano: F a (-220, 72) y G a (215, -55).
+  - Cada zona tiene además una pista norte-sur. La pista de F evita el final del arroyo.
+  - Anchura 3,4–4,4 m y pendientes suaves (el terreno se aplana bajo el camino).
+  - NavGrid encuentra rutas de las dos bases a F y a G, y de F a G.
+- **Minimapa y mapa táctico:** dibujan la vía, el andén y los edificios nuevos (lienzo de 742×512, la proporción de los límites).
+- **Minimapa con derrumbes (pendiente de la ola 1):** `markCollapse` pinta el puente caído (agua y escombros) y el montón de la torre, al recibir `world:bridgeDestroyed` y `world:towerCollapsed` (fase 2).
+- **Contenedores de D:** no se han tocado.
+
+### Determinismo
+- La zona antigua no cambia de altura: `raw()` devuelve exactamente `rawLegacy()` cuando |x| ≤ 216. Los bucles antiguos de colocación muestrean hasta ±215 y la vegetación hasta ±232, y solo gastan `W.rand` por elemento antiguo.
+- Las listas nuevas son aparte: `EXT_FLAGS`, `EXT_ROADS`, `EXT_FIELDS` y `EXT_BUILDINGS`. Las antiguas (`FLAGS`, `FIELDS`, `ROADS`…) no cambian de longitud.
+- Lo nuevo usa sus propias semillas:
+  - `outskirts.js`: `mulberry32(4040)`.
+  - Árboles de las franjas: `mulberry32(7373)`.
+- El atrezo ligero va **al final** de los lotes compartidos. Casas, vagones y vía tienen lotes por zona.
+- **Prueba:** se compararon las claves destructibles con la versión anterior. Las **13 489 claves antiguas están todas presentes (0 faltan)**, más 2 232 nuevas (15 721 en total, 17 176 estáticos).
+
+### Rendimiento (Alta, 1600×900, escena del menú; GPU = mínimo de 2×24 fotogramas con `EXT_disjoint_timer_query_webgl2`)
+| Vista | Llamadas antes | Llamadas después | Δ | GPU antes (ms) | GPU después (ms) |
+|---|---|---|---|---|---|
+| plaza | 486 | 486 | 0 | 3,45 | 3,61 |
+| calle | 495 | 495 | 0 | 3,78 | 3,88 |
+| puente | 315 | 328 | +13 | 3,57 | 3,68 |
+| setos | 494 | 495 | +1 | 3,58 | 3,65 |
+| alto | 464 | 464 | 0 | 3,70 | 3,83 |
+| catedral | 483 | 483 | 0 | 3,29 | 3,40 |
+| caserío (F) | 182 | 227 | +45 | 3,19 | 3,56 |
+| estación (G) | 167 | 222 | +55 | 3,00 | 3,29 |
+| oeste (mirando a F desde el pueblo) | 263 | 299 | +36 | 3,54 | 3,90 |
+| este (mirando a G desde el pueblo) | 278 | 319 | +41 | 3,35 | 3,64 |
+| alto oeste | 311 | 333 | +22 | 3,36 | 3,59 |
+
+- **Vista peor:** +55 llamadas (presupuesto +60) y +0,37 ms de GPU (presupuesto +1 ms).
+- **Triángulos:** unos +280 k en todas las vistas, por la malla de terreno mayor y los árboles de las franjas. No se nota en GPU más allá de lo anterior.
+- **Cómo se contiene:**
+  - El atrezo ligero comparte lotes instanciados con el resto, así que no añade llamadas.
+  - Las mallas propias de cada zona (F, G y vía; unas 15 por zona) se ocultan por distancia a la caja de la zona cada 0,25 s. Rango en Alta: 255 m; Baja 190, Media 225, Ultra 320.
+  - La vía no proyecta sombra en el balasto.
+  - Los impostores lejanos no se dibujan dentro de la zona jugable nueva.
+- **Aviso:** se midió con el panel en segundo plano, como en la ola 1. Hay ruido de ±0,2 ms.
+
+### Necesito del coordinador (cambios exactos)
+1. **`src/game/Conquest.js` línea 39:** `src.slice(0, 5)` → `src` (o `src.slice(0, 7)`). Sin esto, F y G no entran en Conquista. `world.getFlagPositions()` ya devuelve las 7 (A–E y luego F, G).
+   - Opcional: añadir a `FALLBACK_FLAGS` `{ id: 'F', name: 'Caserío', x: -252, z: 50 }` y `{ id: 'G', name: 'Estación', x: 251, z: -46 }`.
+   - En la prueba, con F y G añadidas, la IA capturó F (azul) y G (rojo) sin errores.
+2. **`src/render/RenderSystem.js` ≈ línea 569 (`_sampleTerrainHeight`):** usa `config.mapSize` (400) para muestrear la altura de la niebla. Conviene usar `this.ctx.systems.world?.getBounds?.()` o subir `Config.mapSize` a 580. Hoy solo afecta a la media de la niebla, nada se rompe.
+3. **Modo Avance:** el orden de las banderas de oeste a este sería F, A, D, C, B, E, G. Están cerca de la línea media (z = 50 y z = -46) y lejos de las bases (azul en z = +172, rojo en z = -172), así que sirven de flancos.
+4. **Briefing del menú principal** (lista de nombres de bandera): añadir Caserío y Estación si se activan en Conquista.
+
+### Pendiente / no probado
+- **Multijugador real:** no probado. Las claves nuevas siguen el mismo esquema (`keyOf`) y salen de semillas fijas, así que deberían coincidir en todos los clientes.
+- **Tiempo de carga:** no se ha medido aparte. Hasta el menú tarda unos 17 s en el servidor de desarrollo con el panel en segundo plano. NavGrid, con 580×400 celdas, se construye en 43 ms.
 
 ---
 
