@@ -57,7 +57,7 @@ function fighterGeometry() {
   a.push(new THREE.BoxGeometry(0.16, 1.5, 1.3).translate(0, 0.85, -4.7));                   // deriva
   a.push(new THREE.BoxGeometry(2.6, 0.1, 0.18).translate(0, 0, 4.35));                      // hélice
   a.push(new THREE.BoxGeometry(0.18, 2.6, 0.1).translate(0, 0, 4.36));
-  return finish(a, 1.35);
+  return finish(a, 1.6);
 }
 function bomberGeometry() {
   const a = [];
@@ -118,7 +118,7 @@ export class Battlefield {
     // Flota
     this.planes = Array.from({ length: MAXP }, newPlane);
     this.audible = [0, 1, 2].map(() => ({ id: -1, kind: 'fighter', pos: new THREE.Vector3(), vel: new THREE.Vector3(), fade: 0, pitch: 1, on: false }));
-    this.dogTimer = rnd(12, 25);
+    this.dogTimer = rnd(5, 12);
     this.bomberTimer = rnd(60, 110);
     this.flakTimer = 3;
     this.groupId = 1;
@@ -264,7 +264,7 @@ export class Battlefield {
     this.dogTimer -= dt;
     if (this.dogTimer <= 0) {
       const dogs = planes.some((p) => p.active && p.type === 'fighter' && !p.leaving);
-      this.dogTimer = rnd(25, 60) / caps.fight;
+      this.dogTimer = rnd(18, 40) / caps.fight;
       if (!dogs && caps.total - total >= 2) this._spawnDogfight(caps);
     }
     this.bomberTimer -= dt;
@@ -356,8 +356,8 @@ export class Battlefield {
     let n = Math.max(2, Math.min(room, Math.round(2 + Math.random() * 3 * caps.fight)));
     if (n > 2 && n % 2 === 1) n--;
     const gid = this.groupId++;
-    const a = rnd(0, Math.PI * 2), R = 820;
-    const speed = rnd(76, 92), alt = rnd(190, 330);
+    const a = rnd(0, Math.PI * 2), R = 600;
+    const speed = rnd(76, 92), alt = rnd(130, 210);
     for (let i = 0; i < n; i++) {
       const idx = this._free(); if (idx < 0) break;
       const p = this.planes[idx], pair = (i / 2) | 0, chaser = i % 2 === 1;
@@ -440,7 +440,7 @@ export class Battlefield {
       if (p.leaving) {
         dx = p.x; dz = p.z; dy = 90; maxYR = 0.6;
         if (R > 1150) { p.active = false; return; }
-      } else if (R > 760) { dx = -p.x; dz = -p.z; dy = 250 - p.y; }                   // vuelve hacia el centro
+      } else if (R > 430) { dx = -p.x; dz = -p.z; dy = 170 - p.y; }                   // vuelve hacia el centro
       else if (tgt) {
         // persecución: apunta delante del objetivo
         const dist = Math.hypot(tgt.x - p.x, tgt.y - p.y, tgt.z - p.z);
@@ -462,10 +462,10 @@ export class Battlefield {
         const hy = p.man === 1 ? p.yaw + p.manDir * 0.8 : p.yaw;
         dx = Math.sin(hy) * 200; dz = Math.cos(hy) * 200; dy = p.man === 2 ? -140 : p.man === 3 ? 120 : 0;
         if (p.man === 1) maxYR = 0.95;
-        if (p.y < 160) dy = 200; else if (p.y > 400) dy = -150;
+        if (p.y < 105) dy = 200; else if (p.y > 270) dy = -150;
         p.speed += ((p.man === 2 ? 108 : p.man === 3 ? 66 : 82) - p.speed) * Math.min(1, dt * 0.5);
       }
-      if (p.y < 150 && !p.leaving) dy = Math.max(dy, 160);
+      if (p.y < 95 && !p.leaving) dy = Math.max(dy, 160);
       this._steer(p, dt, dx, dy, dz, maxYR, maxPR);
       p.roll += (-p.yawRate * 1.3 - p.roll) * Math.min(1, dt * 4);
       // ráfaga de trazadoras
