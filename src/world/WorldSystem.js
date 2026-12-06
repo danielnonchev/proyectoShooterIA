@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/noise.js';
 import * as layout from './layout.js';
 import { Heightfield } from './heightfield.js';
-import { WorldMaterials } from './materials.js';
+import { WorldMaterials, AGING } from './materials.js';
 import { BatchSet } from './instancing.js';
 import { buildTerrainTextures, makeTerrainMaterial, buildNearTerrain, buildFarTerrain, makeHeightTexture } from './terrain.js';
 import { GrassField } from './grass.js';
@@ -65,6 +65,8 @@ export default class WorldSystem {
     this._load('Pintando materiales…', 0.12);
     await tick();
     const aniso = this.ctx.renderer?.capabilities?.getMaxAnisotropy?.() ?? 4;
+    // En calidad Baja, fachadas sin envejecimiento (shader más ligero)
+    AGING.enabled = this.ctx.config.quality !== 'low';
     const materials = await new WorldMaterials(aniso).create((p) => this._load('Pintando materiales…', 0.12 + p * 0.18));
 
     // ── contexto de construcción ──

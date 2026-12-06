@@ -31,6 +31,8 @@ const FALLBACK_FLAGS = [
   { id: 'C', name: 'Pueblo', x: 0, z: 0 },
   { id: 'D', name: 'Colina', x: -40, z: -55 },
   { id: 'E', name: 'Molino', x: 80, z: -110 },
+  { id: 'F', name: 'Caserío', x: -252, z: 50 },
+  { id: 'G', name: 'Estación', x: 251, z: -46 },
 ];
 
 export class Conquest {

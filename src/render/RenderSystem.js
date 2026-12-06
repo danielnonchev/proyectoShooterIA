@@ -567,13 +567,14 @@ export default class RenderSystem {
     const physics = this.ctx.physics;
     if (!physics || typeof physics.getHeightAt !== 'function') return;
     const half = (this.ctx.config.mapSize || 400) / 2;
+    const b = this.ctx.systems.world?.getBounds?.() || { minX: -half, maxX: half, minZ: -half, maxZ: half };
     let sum = 0;
     let n = 0;
     let min = Infinity;
     for (let i = 0; i <= 8; i++) {
       for (let j = 0; j <= 8; j++) {
-        const x = -half + (i / 8) * 2 * half;
-        const z = -half + (j / 8) * 2 * half;
+        const x = b.minX + (i / 8) * (b.maxX - b.minX);
+        const z = b.minZ + (j / 8) * (b.maxZ - b.minZ);
         const h = physics.getHeightAt(x, z);
         if (Number.isFinite(h)) { sum += h; n++; min = Math.min(min, h); }
       }
