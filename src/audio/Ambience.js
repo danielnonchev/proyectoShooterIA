@@ -22,7 +22,8 @@ export class Ambience {
     this._nextThump = rnd(3, 8);
     this._pos = { x: 0, y: 0, z: 0 };
     this.nodes = [];
-    this.plane = null;         // motor del avión que cruza el cielo (ver effects/Battlefield.js)
+    this.planes = [null, null, null];  // motores de los 3 aviones más cercanos (ver effects/Battlefield.js `audible`)
+    this.dying = [];
   }
 
   _loop(kind, rate) {
@@ -187,29 +188,32 @@ export class Ambience {
 
   /** Motor del avión visible: bombardero (hélices graves) o caza (silbido de turbina), con Doppler y panorámica 3D. */
   _updatePlane(dt, mode) {
-    const craft = this.sys.ctx.systems.effects?.ambient?.battle?.craft;
-    const on = !!craft && craft.active && (mode === 'playing' || mode === 'menu');
-    if (on && !this.plane) this._startPlane(craft.kind);
-    const pl = this.plane;
-    if (!pl) return;
+    const aud = this.sys.ctx.systems.effects?.ambient?.battle?.audible;
+    const live = !!aud && (mode === 'playing' || mode === 'menu');
     const now = this.ac.currentTime;
-    if (!on || craft.kind !== pl.kind) {
-      if (!pl.ending) { pl.ending = true; pl.out.gain.setTargetAtTime(0, now, 0.6); pl.endAt = now + 3; }
-      if (now > pl.endAt) this._stopPlane();
-      return;
+    // voces que se apagan (cambio de tipo o avión que se va): se liberan cuando termina el fundido
+    for (let i = this.dying.length - 1; i >= 0; i--) if (now > this.dying[i].endAt) { this._killVoice(this.dying[i]); this.dying.splice(i, 1); }
+    for (let j = 0; j < 3; j++) {
+      const a = live ? aud[j] : null;
+      let pl = this.planes[j];
+      const on = !!a && a.on;
+      if (pl && (!on || a.kind !== pl.kind)) {
+        pl.out.gain.setTargetAtTime(0, now, 0.5); pl.endAt = now + 2.5;
+        this.dying.push(pl); this.planes[j] = pl = null;
+      }
+      if (!on) continue;
+      if (!pl) pl = this.planes[j] = this._startPlane(a.kind);
+      const L = this.sys.listenerPos, p = a.pos, v = a.vel;
+      const dx = p.x - L.x, dy = p.y - L.y, dz = p.z - L.z, d = Math.max(1, Math.hypot(dx, dy, dz));
+      const pan = pl.pan;
+      if (pan.positionX) { pan.positionX.value = p.x; pan.positionY.value = p.y; pan.positionZ.value = p.z; } else if (pan.setPosition) pan.setPosition(p.x, p.y, p.z);
+      // Doppler: velocidad radial (positiva si se aleja); un avión tocado suena más agudo y forzado
+      const vr = (v.x * dx + v.y * dy + v.z * dz) / d;
+      const dop = (343 / (343 + clamp(vr, -240, 240))) * a.pitch;
+      for (const o of pl.oscs) o.osc.frequency.setTargetAtTime(o.f0 * dop, now, 0.12);
+      pl.noiseF.frequency.setTargetAtTime(pl.nf0 * dop, now, 0.15);
+      pl.out.gain.setTargetAtTime(pl.level * a.fade, now, 0.25);
     }
-    const L = this.sys.listenerPos, p = craft.pos, v = craft.vel;
-    const dx = p.x - L.x, dy = p.y - L.y, dz = p.z - L.z, d = Math.max(1, Math.hypot(dx, dy, dz));
-    const pan = pl.pan;
-    if (pan.positionX) { pan.positionX.value = p.x; pan.positionY.value = p.y; pan.positionZ.value = p.z; } else if (pan.setPosition) pan.setPosition(p.x, p.y, p.z);
-    // Doppler: velocidad radial (positiva si se aleja)
-    const vr = (v.x * dx + v.y * dy + v.z * dz) / d;
-    const dop = 343 / (343 + clamp(vr, -240, 240));
-    for (const o of pl.oscs) o.osc.frequency.setTargetAtTime(o.f0 * dop, now, 0.12);
-    pl.noiseF.frequency.setTargetAtTime(pl.nf0 * dop, now, 0.15);
-    // fundido de entrada y salida con el vuelo
-    const fade = Math.min(1, craft.t / 3, Math.max(0, (craft.dur - craft.t) / 3));
-    pl.out.gain.setTargetAtTime(pl.level * fade, now, 0.25);
   }
 
   _startPlane(kind) {
@@ -230,16 +234,19 @@ export class Ambience {
     const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = fighter ? 0.7 : 0.9; const nf0 = fighter ? 1100 : 180; nf.frequency.value = nf0;
     const src = ac.createBufferSource(); src.buffer = this.sys.buffers[fighter ? 'white' : 'brown']; src.loop = true; src.start();
     const ng = ac.createGain(); ng.gain.value = fighter ? 0.5 : 0.9; src.connect(nf); nf.connect(ng); ng.connect(out);
-    this.plane = { kind, out, pan, oscs, noiseF: nf, nf0, src, level: fighter ? 0.34 : 0.4, ending: false, endAt: 0, parts: [lp, nf, ng] };
+    return { kind, out, pan, oscs, noiseF: nf, nf0, src, level: fighter ? 0.3 : 0.38, endAt: 0, parts: [lp, nf, ng] };
   }
 
-  _stopPlane() {
-    const pl = this.plane;
-    if (!pl) return;
+  _killVoice(pl) {
     for (const o of pl.oscs) { try { o.osc.stop(); o.osc.disconnect(); } catch { /* ignorar */ } }
     try { pl.src.stop(); pl.src.disconnect(); } catch { /* ignorar */ }
     for (const n of [...pl.parts, pl.out, pl.pan]) { try { n.disconnect(); } catch { /* ignorar */ } }
-    this.plane = null;
+  }
+
+  _stopPlane() {
+    for (let j = 0; j < 3; j++) if (this.planes[j]) { this._killVoice(this.planes[j]); this.planes[j] = null; }
+    for (const pl of this.dying) this._killVoice(pl);
+    this.dying.length = 0;
   }
 
   /** Coloca this._pos a una distancia y altura aleatorias alrededor del oyente. */
