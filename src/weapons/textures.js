@@ -144,6 +144,64 @@ export function polymer(seed = 11) {
   });
 }
 
+/** Madera de nogal con veta a lo largo de u: { map, rough }. Colores reales (el material la tiñe). */
+export function wood(seed = 5) {
+  return cached('wood' + seed, () => {
+    const size = 256;
+    const c = canvas(size), r = canvas(size);
+    if (!c) return { map: null, rough: null };
+    const rand = mulberry32(seed);
+    const n = fbm(rand, size, 3, 3), m = fbm(rand, size, 2, 8);
+    const xm = c.getContext('2d'), xr = r.getContext('2d');
+    const im = xm.createImageData(size, size), ir = xr.createImageData(size, size);
+    const dark = [66, 48, 36], mid = [88, 64, 46], light = [108, 80, 58];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x;
+        const warp = (n[i] - 0.5) * 5 + Math.sin(x / size * 6.283) * 0.5;
+        const ring = Math.sin(y / size * 6.283 * 6 + warp * 2.4);
+        const fine = Math.sin(y / size * 6.283 * 53 + warp * 7 + m[i] * 5) * 0.5 + 0.5;
+        const t = Math.min(1, Math.max(0, 0.5 + ring * 0.14 + (fine - 0.5) * 0.34 + (m[i] - 0.5) * 0.3));
+        const a = t < 0.5 ? dark : mid, b = t < 0.5 ? mid : light, k = t < 0.5 ? t * 2 : (t - 0.5) * 2;
+        const pore = rand() < 0.02 ? 0.55 : 1;
+        for (let ch = 0; ch < 3; ch++) im.data[i * 4 + ch] = (a[ch] + (b[ch] - a[ch]) * k) * pore;
+        im.data[i * 4 + 3] = 255;
+        const rr = 150 + (n[i] - 0.5) * 80 + (pore < 1 ? 60 : 0);
+        ir.data[i * 4] = ir.data[i * 4 + 1] = ir.data[i * 4 + 2] = rr; ir.data[i * 4 + 3] = 255;
+      }
+    }
+    xm.putImageData(im, 0, 0); xr.putImageData(ir, 0, 0);
+    // golpes y arañazos de uso (claros)
+    for (let q = 0; q < 40; q++) {
+      const x = rand() * size, y = rand() * size, a = rand() * 0.6 - 0.3, l = 5 + rand() * 30;
+      xm.strokeStyle = 'rgba(200,160,110,' + (0.15 + rand() * 0.3) + ')'; xm.lineWidth = 0.6 + rand();
+      xm.beginPath(); xm.moveTo(x, y); xm.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); xm.stroke();
+    }
+    const map = finish(c), rough = finish(r, { srgb: false });
+    map.repeat.set(2.2, 2.2); rough.repeat.set(2.2, 2.2);
+    return { map, rough };
+  });
+}
+
+/** Lana del uniforme: color liso con trama sutil. */
+export function wool(seed = 9) {
+  return cached('wool' + seed, () => {
+    const size = 128;
+    const c = canvas(size);
+    if (!c) return null;
+    const x = c.getContext('2d');
+    const rand = mulberry32(seed);
+    const img = x.createImageData(size, size);
+    for (let yy = 0; yy < size; yy++) for (let xx = 0; xx < size; xx++) {
+      const i = yy * size + xx;
+      const twill = ((xx + yy) % 4 < 2 ? 1 : 0.9) * (0.92 + rand() * 0.12);
+      img.data[i * 4] = 98 * twill; img.data[i * 4 + 1] = 100 * twill; img.data[i * 4 + 2] = 72 * twill; img.data[i * 4 + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+    return finish(c);
+  });
+}
+
 /** Tejido de guante/uniforme: { normal }. */
 export function fabricNormal(seed = 5, scale = 1) {
   return cached('fabric' + seed + '_' + scale, () => {

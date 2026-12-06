@@ -32,11 +32,8 @@ export function getHandTemplate(key, { r = 0.02, mirror = false, index = 'curl',
   // Palma y dorso
   b.rbox(M.glove, 0.02, 0.078, 0.084, 0.0095, px - 0.001, -0.002, 0.032);
   b.sphere(M.glove, 0.05, px + 0.004, -0.002, 0.034, [0.26, 0.86, 0.98], 20, 14); // dorso abombado (antes era una caja)
-  // Protecciones de nudillos acolchadas (una por dedo) y tira de velcro
-  for (const [y, s] of [[0.031, 1], [0.011, 1.05], [-0.009, 1], [-0.028, 0.85]]) {
-    b.sphere(M.gloveLeather, 0.0105 * s, px + 0.011, y, -0.003, [0.55, 0.9, 1.15], 12, 8);
-  }
-  b.box(M.strap, 0.004, 0.074, 0.018, px + 0.0125, -0.002, 0.058);
+  // Guante de cuero de época: sin protecciones ni velcro; solo una costura de cuero oscuro en el dorso
+  b.box(M.gloveLeather, 0.003, 0.07, 0.006, px + 0.0115, -0.002, 0.03);
   // Puño del guante
   b.add(new THREE.CylinderGeometry(0.031, 0.028, 0.065, 14), M.glove, [px - 0.002, -0.002, 0.098], [-Math.PI / 2, 0, 0], [0.8, 1, 1]);
   b.add(new THREE.TorusGeometry(0.029, 0.003, 6, 16), M.gloveLeather, [px - 0.002, -0.002, 0.128], null, [0.8, 1, 1]);
@@ -77,8 +74,7 @@ export function getHandTemplate(key, { r = 0.02, mirror = false, index = 'curl',
       const L = base[j] * ls[f] * wrap;
       th -= L / R;
       const P = [Math.cos(th) * R, y - j * 0.0015, Math.sin(th) * R];
-      // la última falange lleva refuerzo de cuero, como los guantes tácticos
-      capsuleBetween(b, j === 2 ? M.gloveLeather : M.glove, prev, P, rad * (1 - j * 0.06));
+      capsuleBetween(b, M.glove, prev, P, rad * (1 - j * 0.06));
       prev = P;
     }
   }
@@ -157,11 +153,11 @@ function getSleeveGeos() {
   upperGeo = new THREE.CylinderGeometry(0.058, 0.064, 1, 18, 1, true);
   upperGeo.translate(0, 0.5, 0);
   elbowGeo = new THREE.SphereGeometry(0.056, 16, 12);
-  // Puño de la manga: borde de tela doblado + tira de velcro
+  // Puño de la manga de lana: borde doblado y un botón de hueso
   const b = new PartBuilder();
   b.cylY(M.sleeve, 0.049, 0.047, 0.03, 0, 0.018, 0, 18);
   b.add(new THREE.TorusGeometry(0.047, 0.0055, 6, 20), M.sleeve, [0, 0.004, 0], [Math.PI / 2, 0, 0]);
-  b.box(M.strap, 0.022, 0.026, 0.007, 0, 0.022, 0.049);
+  b.cylZ(M.cloth, 0.004, 0.004, 0.003, 0, 0.022, 0.0485, 8);
   const tmp = new THREE.Group();
   b.build(tmp);
   cuffGeo = tmp.children.map((m) => ({ geometry: m.geometry, material: m.material }));

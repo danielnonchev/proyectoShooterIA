@@ -1,8 +1,11 @@
 // Arma en primera persona: modelos, pose (cadera/ADS/sprint/cambio), balanceo, inercia al girar,
-// retroceso visual, animaciones de recarga y de lanzamiento de granada, fogonazo con luz.
+// retroceso visual, animaciones de recarga y de lanzamiento de granada, fogonazo (sin luz propia: comparte la reserva
+// de ExplosionFX), útiles de apoyo (botiquín, munición, mina, humo), aterrizaje, inspección (tecla I) y la mano del
+// cerrojo del Halcón. Sin asignaciones por frame: todo usa vectores temporales y muelles preasignados.
 import * as THREE from 'three';
 import { buildAR7, buildP9, buildHalcon, buildGrenadeVM, buildLC90, buildTorch } from './models.js';
-import { SpringV3, Spring1, clamp, lerp, smooth, seg } from './util.js';
+import { SpringV3, Spring1, PartBuilder, clamp, lerp, smooth, seg } from './util.js';
+import { getMaterials } from './materials.js';
 import * as T from './textures.js';
 import { VM_FOV } from './catalog.js';
 
@@ -12,6 +15,43 @@ const _v = new THREE.Vector3();
 const _hp = new THREE.Vector3();
 const _hip = new THREE.Vector3();
 const _ads = new THREE.Vector3();
+const _mzp = new THREE.Vector3();
+const PI = Math.PI;
+
+/** Útiles de apoyo que se sacan de la bolsa y se dejan en el suelo (una malla por material, solo visibles al usarlos). */
+function buildGadgetProps() {
+  const M = getMaterials();
+  const make = (fn) => { const g = new THREE.Group(); const b = new PartBuilder(); fn(b); b.build(g); g.visible = false; return g; };
+  return {
+    medkit: make((b) => {
+      b.rbox(M.canvasOD, 0.17, 0.085, 0.07, 0.012, 0, 0, 0);
+      b.box(M.cloth, 0.05, 0.05, 0.002, 0, 0.0, 0.036);
+      b.box(M.cross, 0.036, 0.011, 0.0025, 0, 0.0, 0.0375);
+      b.box(M.cross, 0.011, 0.036, 0.0025, 0, 0.0, 0.0375);
+      b.box(M.leather, 0.176, 0.012, 0.074, 0, 0.012, 0);
+      b.box(M.steel, 0.012, 0.016, 0.004, 0, 0.012, 0.039);
+    }),
+    ammo: make((b) => {
+      b.rbox(M.crate, 0.21, 0.11, 0.1, 0.006, 0, 0, 0);
+      b.box(M.yellow, 0.09, 0.012, 0.002, 0, 0.012, 0.051);
+      b.box(M.steel, 0.02, 0.02, 0.004, 0, 0.04, 0.052);
+      for (const sx of [-1, 1]) b.box(M.steel, 0.012, 0.114, 0.104, sx * 0.07, 0, 0);
+      b.cylX(M.steel, 0.004, 0.06, 0, 0.058, 0, 8);
+    }),
+    atmine: make((b) => {
+      b.cylY(M.crate, 0.095, 0.1, 0.05, 0, 0, 0, 20);
+      b.cylY(M.yellow, 0.1005, 0.1005, 0.008, 0, -0.012, 0, 20);
+      b.cylY(M.steel, 0.026, 0.026, 0.01, 0, 0.028, 0, 12);
+      b.add(new THREE.TorusGeometry(0.03, 0.004, 6, 14), M.steel, [0, 0.036, 0], [PI / 2, 0, 0]);
+      b.add(new THREE.TorusGeometry(0.02, 0.004, 6, 12), M.leather, [0.1, 0.0, 0], [0, 0, 0]);
+    }),
+    smoke: make((b) => {
+      b.cylY(M.grenade, 0.028, 0.028, 0.11, 0, 0, 0, 14);
+      b.cylY(M.cloth, 0.0285, 0.0285, 0.018, 0, 0.02, 0, 14);
+      b.cylY(M.steel, 0.012, 0.016, 0.014, 0, 0.062, 0, 10);
+    }),
+  };
+}
 
 function wrapPi(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
 
@@ -58,6 +98,7 @@ export class ViewModel {
         e.handMag = e.magRest.clone().add(new THREE.Vector3(0, cfg.kind === 'pistol' ? -0.05 : -0.045, 0));
         e.handOut = e.handMag.clone().add(new THREE.Vector3(0, -0.12, 0.0));
         e.handPouch = e.handMag.clone().add(new THREE.Vector3(-0.1, -0.24, 0.07));
+        e.handPlace = e.handRest.clone().add(new THREE.Vector3(0.04, -0.2, -0.1));
       }
       this.entries.push(e);
     }
@@ -73,6 +114,23 @@ export class ViewModel {
     this.pYaw = 0; this.pPitch = 0; this.first = true;
     this.cycleT = -1;                      // ciclo del cerrojo manual
     this.nadeReleased = false;
+    // Útiles de apoyo, inspección y aterrizaje
+    this.props = buildGadgetProps();
+    for (const p of Object.values(this.props)) this.rig.add(p);
+    this.gadgetT = -1; this.gadgetKind = '';
+    this.inspectT = -1;
+    this._boltHand = false;
+    ctx.bus.on('support:gadget', (e) => {
+      if (!e || !e.ok || !this.cur || !this._enabled) return;
+      if (this.cur.cfg.kind === 'grenade' || this.reloadingNow) return;
+      this.gadgetKind = e.kind; this.gadgetT = 0; this.inspectT = -1;
+    });
+    ctx.bus.on('player:land', (e) => {
+      const k = clamp((e && e.impactSpeed ? e.impactSpeed : 0) / 9, 0, 1.4);
+      if (k < 0.15) return;
+      this.kickPos.impulse((Math.random() - 0.5) * 0.02 * k, -0.55 * k, 0.04 * k);
+      this.kickRot.impulse(0.9 * k, (Math.random() - 0.5) * 0.3 * k, (Math.random() - 0.5) * 0.4 * k);
+    });
 
     // Fogonazo
     this.flashGroup = new THREE.Group();
@@ -93,8 +151,6 @@ export class ViewModel {
     this.flashGroup.visible = false;
     this.flashT = 0; this.flashDur = 0.06; this.flashScale = 1;
     this.light = new THREE.PointLight(0xffa860, 0, 3.5, 2);
-    this.worldLight = new THREE.PointLight(0xffa040, 0, 22, 2);
-    ctx.scene.add(this.worldLight);
     this.rig.add(this.flashGroup, this.light);
   }
 
@@ -127,7 +183,11 @@ export class ViewModel {
         p.position.copy(m.rest[k].pos); p.rotation.copy(m.rest[k].rot); p.visible = true;
       }
     }
-    if (m.arms) { m.arms.left.hand.position.copy(m.arms.left.restPos); m.arms.left.update(); }
+    if (m.arms) {
+      m.arms.left.hand.position.copy(m.arms.left.restPos); m.arms.left.update();
+      m.arms.right.hand.position.copy(m.arms.right.restPos); m.arms.right.update();
+    }
+    this._boltHand = false;
   }
 
   /** Impulso de disparo. */
@@ -146,6 +206,9 @@ export class ViewModel {
     this.flashGroup.rotation.z = Math.random() * Math.PI * 2;
     this.flashGroup.scale.setScalar(scale * (0.85 + Math.random() * 0.3));
     this.flashGroup.visible = true;
+    // luz sobre el mundo: sin luz propia, comparte la reserva de ExplosionFX
+    const ex = this.ctx.systems.effects?.explo;
+    if (ex && this.cur) ex.muzzleFlash(this.muzzleWorld(_mzp), 90 * scale, this.flashDur);
   }
 
   /** Punto local del modelo → espacio del mundo (con corrección de FOV del viewmodel). */
@@ -246,6 +309,18 @@ export class ViewModel {
       bolt.position.set(r0.pos.x, r0.pos.y, r0.pos.z + bz2);
       bolt.rotation.set(r0.rot.x, r0.rot.y, r0.rot.z + brot);
     }
+    if (cfg.kind === 'bolt' && m.arms && bolt && m.points.boltKnob) {
+      const c = this.cycleT;
+      const k = c >= 0 ? seg(c, 0.05, 0.2) * (1 - seg(c, 0.86, 0.97)) : 0;
+      const R = m.arms.right;
+      if (k > 0.001) {
+        _hp.copy(m.points.boltKnob).applyEuler(bolt.rotation).add(bolt.position);
+        R.hand.position.lerpVectors(R.restPos, _hp, k);
+        R.update(); this._boltHand = true;
+      } else if (this._boltHand) {
+        R.hand.position.copy(R.restPos); R.update(); this._boltHand = false;
+      }
+    }
     if (m.parts && m.parts.trigger && m.rest) {
       const r = m.rest.trigger;
       m.parts.trigger.rotation.set(r.rot.x + 0.4 * this.trig.x, r.rot.y, r.rot.z);
@@ -335,6 +410,55 @@ export class ViewModel {
       m.arms.left.hand.position.copy(m.arms.left.restPos); m.arms.left.update();
     }
 
+    // ── Inspección del arma (tecla I) ──
+    this.reloadingNow = s.reloadT >= 0;
+    if (this.inspectT < 0) {
+      if (this.ctx.input?.pressed('KeyI') && this.ctx.state.mode === 'playing' && cfg.kind !== 'grenade' && cfg.kind !== 'tool'
+        && s.reloadT < 0 && s.throwT < 0 && s.ads < 0.1 && s.sprint < 0.1 && s.holster < 0.05 && this.gadgetT < 0) this.inspectT = 0;
+    } else {
+      const busy = s.reloadT >= 0 || s.throwT >= 0 || s.ads > 0.25 || s.sprint > 0.3 || s.holster > 0.05 || this.flashT > 0 || s.speed > 4.5;
+      if (busy) this.inspectT = Math.max(this.inspectT, 0.86);          // vuelve a la pose normal
+      this.inspectT += dt / 3.6;
+      const t = this.inspectT;
+      const a = seg(t, 0, 0.18) * (1 - seg(t, 0.86, 1));
+      const turn = -0.85 * seg(t, 0.14, 0.38) + 1.75 * seg(t, 0.4, 0.68) - 0.9 * seg(t, 0.7, 0.86);
+      px += -0.07 * a; py += 0.06 * a; pz += 0.07 * a;
+      rx += 0.12 * a + 0.2 * seg(t, 0.4, 0.55) * (1 - seg(t, 0.62, 0.7)); ry += turn; rz += 0.25 * a * Math.sin(t * 9) * 0.3 + 0.35 * seg(t, 0.4, 0.62) * (1 - seg(t, 0.68, 0.84));
+      if (t >= 1) this.inspectT = -1;
+    }
+    // ── Útiles de apoyo: saca el objeto de la bolsa, lo deja delante y recupera el arma ──
+    for (const p of Object.values(this.props)) p.visible = false;
+    if (this.gadgetT >= 0) {
+      this.gadgetT += dt / 1.15;
+      const t = this.gadgetT;
+      const dip = seg(t, 0, 0.22) * (1 - seg(t, 0.78, 1));
+      py -= 0.13 * dip; px -= 0.02 * dip; rx += 0.32 * dip; rz += 0.24 * dip; ry += 0.1 * dip;
+      const prop = this.props[this.gadgetKind];
+      if (m.arms && e.handPouch && prop) {
+        const toPouch = seg(t, 0.05, 0.3), toPlace = seg(t, 0.32, 0.62), back = seg(t, 0.68, 0.95);
+        _hp.lerpVectors(e.handRest, e.handPouch, toPouch);
+        _hp.lerp(e.handPlace, toPlace).lerp(e.handRest, back);
+        m.arms.left.hand.position.copy(_hp); m.arms.left.update();
+        if (t > 0.2 && t < 0.78) {
+          prop.visible = true;
+          m.group.updateMatrix();
+          _v.copy(_hp).applyMatrix4(m.group.matrix);
+          prop.position.copy(_v);
+          if (this.gadgetKind === 'smoke') prop.position.z -= 0.9 * seg(t, 0.56, 0.7);
+          else if (t > 0.6) prop.position.y -= 0.35 * seg(t, 0.6, 0.78);
+          prop.position.y += 0.03; prop.position.x -= 0.02;
+          prop.rotation.set(0.3, 0.5 + t, 0.2);
+        }
+      } else if (prop && t > 0.2 && t < 0.7) {
+        // arma sin recarga (soplete, lanzacohetes): el objeto aparece delante, abajo a la izquierda
+        prop.visible = true; prop.position.set(-0.1, -0.2 + 0.1 * seg(t, 0.2, 0.4) - 0.2 * seg(t, 0.55, 0.7), -0.35); prop.rotation.set(0.3, 0.5 + t, 0.2);
+      }
+      if (t >= 1) {
+        this.gadgetT = -1;
+        if (m.arms) { m.arms.left.hand.position.copy(m.arms.left.restPos); m.arms.left.update(); }
+      }
+    }
+
     this.rig.position.set(px, py, pz);
     this.rig.rotation.set(rx, ry, rz);
     this.rig.updateMatrix();
@@ -346,14 +470,12 @@ export class ViewModel {
       const k = Math.max(0, this.flashT / this.flashDur);
       for (const mt of this.flashMats) mt.opacity = Math.min(1, k * 1.6);
       this.light.intensity = 1.6 * this.flashScale * k;
-      this.worldLight.intensity = 90 * this.flashScale * k;
-      if (this.flashT <= 0) { this.flashGroup.visible = false; this.light.intensity = 0; this.worldLight.intensity = 0; }
-      else this.muzzleWorld(this.worldLight.position);
+      if (this.flashT <= 0) { this.flashGroup.visible = false; this.light.intensity = 0; }
+      else this.ctx.systems.effects?.explo?.setMuzzlePos(this.muzzleWorld(_mzp));
     }
   }
 
   dispose() {
     this.ctx.systems.render.viewModelRoot.remove(this.rig);
-    this.ctx.scene.remove(this.worldLight);
   }
 }

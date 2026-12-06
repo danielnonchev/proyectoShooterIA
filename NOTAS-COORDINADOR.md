@@ -138,3 +138,36 @@ Ballistics acepta `skipCollider` (id de colisionador que la bala ignora).
 - No probado en multijugador real (solo en individual con pasos simulados). En especial, revisar que el jeep remoto
   se vea bien con la interpolación de 15 Hz (ruedas y balanceo se deducen de la posición).
 - La marcha actual no se muestra en el HUD (se oye en el motor).
+
+# Ola 2 — Acabado visual (armas en primera persona y luces de noche)
+
+## Armas (G1) — `ViewModel.js`, `models.js`, `hands.js`, `materials.js`, `textures.js`
+- Aspecto de época: madera de nogal procedural (`textures.wood`), metal pavonado/fosfatado con desgaste, guantes de
+  cuero y mangas de lana (`textures.wool`), sin raíles ni velcro. AR-7 reconstruido (cajón, culata y guardamanos de
+  madera, cargador curvo, aro trasero + anillo delantero con punto); P-9, Halcón y LC-90 re-vestidos.
+- Miras de hierro alineadas: `points.ads` cae sobre el aro trasero y la profundidad de ADS (`adsDepth`) se acortó
+  a 0,15 en AR-7/CB-5/LM-4 (`catalog.js`) para que el punto delantero caiga sobre el punto de mira.
+- Animaciones: recarga por fases, cerrojo del Halcón con la mano siguiendo el pomo, inspección (tecla `I`, 3,6 s),
+  sprint con arma baja, balanceo al andar, patada al aterrizar (`player:land`), retroceso con recuperación y ADS suave.
+- Minas, botiquín y munición no tienen arma en el catálogo: el ViewModel escucha `support:gadget {kind, ok}`
+  (lo emite Support.js, no se ha tocado) y anima un objeto de mano (caja, cruz, mina, bote) que sigue a la mano izquierda.
+- Coste (vista del arma, `renderer.info`): 18–30 mallas visibles por arma (incluidas manos y mangas), 8–15 materiales,
+  20–27 k triángulos (la mayor parte son manos/mangas, ya existían). Pasada propia pequeña; sin asignaciones por frame
+  (vectores y muelles reutilizados).
+
+## Luces de noche — `ExplosionFX.js`, `EffectsSystem.js`
+- Reserva fija de 2 luces (1 en Media/Baja; `EffectsSystem` decide con `config.quality`), nunca cambia el número
+  en mitad de la partida. Cada explosión nueva sustituye a la luz con peor puntuación
+  `intensidad / (distancia² + 9)` respecto a la cámara, así que siempre iluminan las más cercanas.
+- El fogonazo del arma ya no tiene luz propia: `explo.muzzleFlash(pos, pico, dur)` superpone su intensidad
+  sobre una luz de la reserva (la que mejor puntúa para él) y la devuelve a su valor al terminar.
+- PointLights de mundo de noche: 5 → 3 (2 explosiones + 1 bengala).
+- Medición (GPU, `EXT_disjoint_timer_query_webgl2`, noche, panel visible, 75 fotogramas alternados A/B para
+  quitar deriva): con 3 luces mín 2,8 ms / p25 27 ms / mediana 51 ms; con 5 luces mín 8,3 ms / p25 48 ms /
+  mediana 68 ms. El entorno es muy ruidoso (la GPU compartida cambia de reloj), pero el orden se repite en
+  las tres rondas: cada PointLight cuesta de forma apreciable en el sombreado de todos los materiales.
+
+## Pedido al coordinador (fuera de mi alcance)
+- **G2**: en calidad Baja, `WorldSystem` debe llamar a `setAgingEnabled(mats, false)` (ya existe el interruptor en
+  `world/materials.js`: `if (aging && AGING.enabled) patchAging(...)`) *antes* de crear los materiales.
+- `support:gadget` debe seguir emitiéndose con `{kind, ok}` para que se vea la animación del gadget.
