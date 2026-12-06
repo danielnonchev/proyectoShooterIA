@@ -557,3 +557,12 @@
   border: 1.5px solid rgba(236,232,220,.8); border-top-width: 3px; border-radius: 1px;
 }
 .brief-mode { margin-top: 10px; }
+
+/* ---- mapa completo (M) */
+.fullmap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(6,8,6,.55); z-index: 30; pointer-events: none; }
+.fullmap.is-hidden { display: none; }
+.fm-frame { padding: 8px 10px 10px; background: rgba(10,12,9,.82); border: 1px solid rgba(236,232,220,.18); box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+.fm-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.fm-title { font-size: 13px; font-weight: 700; letter-spacing: 3px; color: var(--fda-amber); }
+.fm-hint { font-size: 10px; letter-spacing: 1px; color: var(--fda-dim); }
+.fm-canvas { display: block; }

@@ -297,21 +297,26 @@ export class Minimap {
 /**
  * Mapa táctico completo (sin rotación, norte arriba) para la pantalla de despliegue.
  * Devuelve una función project(x,z) -> {x,y} en píxeles CSS del canvas.
+ * cssSize: lado (cuadrado) o {w, h}. opts: selectedFlag, showPlayer (cruz), playerArrow (rumbo en radianes).
  */
 export function drawTacticalMap(ctx, data, canvas, cssSize, opts = {}) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (canvas.width !== Math.round(cssSize * dpr)) { canvas.width = canvas.height = Math.round(cssSize * dpr); }
+  const cw = typeof cssSize === 'number' ? cssSize : cssSize.w;
+  const ch = typeof cssSize === 'number' ? cssSize : cssSize.h;
+  if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+    canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+  }
   const g = canvas.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const b = data.bounds;
   const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
-  const s = cssSize / Math.max(w, d);
-  const ox = (cssSize - w * s) / 2, oy = (cssSize - d * s) / 2;
+  const s = Math.min(cw / w, ch / d);
+  const ox = (cw - w * s) / 2, oy = (ch - d * s) / 2;
   const project = (x, z) => ({ x: ox + (x - b.minX) * s, y: oy + (z - b.minZ) * s });
-  g.clearRect(0, 0, cssSize, cssSize);
-  g.fillStyle = '#121410'; g.fillRect(0, 0, cssSize, cssSize);
+  g.clearRect(0, 0, cw, ch);
+  g.fillStyle = '#121410'; g.fillRect(0, 0, cw, ch);
   g.drawImage(data.getImage(), ox, oy, w * s, d * s);
-  g.fillStyle = 'rgba(8,10,8,.25)'; g.fillRect(0, 0, cssSize, cssSize);
+  g.fillStyle = 'rgba(8,10,8,.25)'; g.fillRect(ox, oy, w * s, d * s);
   // Rejilla con coordenadas.
   g.strokeStyle = 'rgba(232,226,214,.12)'; g.lineWidth = 1;
   g.font = `600 10px Bahnschrift, 'Arial Narrow', sans-serif`;
@@ -353,7 +358,10 @@ export function drawTacticalMap(ctx, data, canvas, cssSize, opts = {}) {
   }
   // Posición de la muerte / jugador
   const pl = ctx.systems.player?.entity;
-  if (pl && opts.showPlayer) {
+  if (pl && pl.alive && typeof opts.playerArrow === 'number') {
+    const p = project(pl.position.x, pl.position.z);
+    drawArrow(g, p.x, p.y, opts.playerArrow, 9, '#f2efe6');
+  } else if (pl && opts.showPlayer) {
     const p = project(pl.position.x, pl.position.z);
     g.strokeStyle = '#f2efe6'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(p.x - 5, p.y - 5); g.lineTo(p.x + 5, p.y + 5); g.moveTo(p.x + 5, p.y - 5); g.lineTo(p.x - 5, p.y + 5); g.stroke();

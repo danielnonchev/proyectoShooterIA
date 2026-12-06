@@ -46,6 +46,7 @@ const CONTROLS = [
   ['Cambiar arma (principal · pistola · granada)', '1 2 3 · Rueda'],
   ['Granada', 'G'],
   ['Herramienta de clase', 'T'],
+  ['Mapa completo', 'M'],
   ['Reanimar (médico, mantener) · Subir/bajar de un vehículo', 'F'],
   ['Vehículo: conducir · freno de mano · cañón del tanque', 'W A S D · Espacio · Clic'],
   ['Usar racha (reconocimiento / artillería)', 'X'],

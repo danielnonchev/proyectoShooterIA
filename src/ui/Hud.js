@@ -6,6 +6,7 @@ import { ICONS, SCOPE_RETICLE } from './icons.js';
 import { Minimap } from './Minimap.js';
 import { HudExtras } from './HudExtras.js';
 import { SquadHud } from './SquadHud.js';
+import { FullMap } from './FullMap.js';
 
 const PX_PER_DEG = 3.2;
 const COMPASS_W = 520;
@@ -47,6 +48,8 @@ export class Hud {
     this.el.appendChild(tl);
     this.squadHud = new SquadHud(ctx, this);
     this.squadHud.mount(tl, this.el);
+    this.fullMap = new FullMap(ctx, mapData);
+    this.fullMap.mount(this.el);
     this._buildKillfeed();
     this._buildHealth();
     this._buildAmmo();
@@ -503,6 +506,7 @@ export class Hud {
     camera.getWorldDirection(_dir);
     this.heading = Math.atan2(_dir.x, -_dir.z);
     const hdeg = ((THREE.MathUtils.radToDeg(this.heading) % 360) + 360) % 360;
+    try { this.fullMap.update(dt, this.heading); } catch (err) { if (!this._fmErr) { this._fmErr = true; console.warn('[hud] mapa', err); } }
 
     // Brújula
     setStyle(this.cmpStrip, 'transform', `translate3d(${(COMPASS_W / 2 - (hdeg + 180) * PX_PER_DEG).toFixed(1)}px,0,0)`);
