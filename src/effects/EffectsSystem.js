@@ -13,6 +13,8 @@ import { Ambient } from './Ambient.js';
 import * as recipes from './recipes.js';
 
 const AMBIENT_SCALE = { low: 0.35, medium: 0.6, high: 0.85, ultra: 1 };
+// Cantidad de partículas por impacto según la calidad
+const DETAIL_SCALE = { low: 0.5, medium: 0.8, high: 1, ultra: 1.15 };
 
 // Temporales reutilizables
 const _v = new THREE.Vector3();
@@ -21,6 +23,7 @@ const _cam = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _chest = new THREE.Vector3();
 const _sunView = new THREE.Vector3();
+const _wp = new THREE.Vector3();
 
 export default class EffectsSystem {
   constructor(ctx) {
@@ -32,6 +35,7 @@ export default class EffectsSystem {
     this.scene = ctx.scene;
     this.time = 0;
     this.ambientScale = 0.85;
+    this.detail = 1;
     this.ready = false;
     this._unsubs = [];
     this._menuRaf = 0;
@@ -74,6 +78,7 @@ export default class EffectsSystem {
     this.decals.setLimit(preset.maxDecals);
     this.debris.setLimit(preset.maxDebris);
     this.ambientScale = AMBIENT_SCALE[quality || this.ctx.config.quality] ?? 0.85;
+    this.detail = DETAIL_SCALE[quality || this.ctx.config.quality] ?? 1;
   }
 
   // ───────────────────────── Eventos ─────────────────────────
@@ -100,15 +105,42 @@ export default class EffectsSystem {
 
   _onImpact(e) {
     if (!e || !e.point) return;
-    const surface = e.surface || 'dirt';
     if (e.type === 'entity' || e.entity) {
       this.spawnBlood(e.point, e.direction || null);
       return;
     }
-    this.spawnImpact(e.point, e.normal, surface, e.direction, e.collider);
+    const surface = this.resolveSurface(e);
+    let point = e.point, normal = e.normal;
+    if (surface === 'water') {
+      // la bala "toca" el lecho: la salpicadura se pinta en la superficie del agua
+      const y = this.ctx.systems.world?.waterSurfaceAt?.(point.x, point.z);
+      point = _wp.copy(point); if (y != null) point.y = y;
+      normal = _up;
+    }
+    this.spawnImpact(point, normal, surface, e.direction, e.collider);
     if (e.collider && e.collider.destructible && !e.visualOnly) {
       this.destruction.bulletHit(e.collider, e.point, e.direction || _up, e.owner);
     }
+  }
+
+  /**
+   * Material real del impacto para los efectos. La física solo distingue unas pocas superficies; aquí se afina con
+   * el colisionador: revoque (estilo 'plaster', que físicamente es 'brick'), sillería, setos (follaje) y agua.
+   */
+  resolveSurface(e) {
+    const s = e.surface || 'dirt';
+    const col = e.collider;
+    if (col) {
+      const ud = col.userData;
+      if (ud?.hedge) return 'foliage';
+      const nm = ud?.instancedMesh?.name;
+      if (s === 'brick' && nm === 'style_plaster') return 'plaster';
+      if (s === 'rock') return 'stone';
+    } else if (e.type === 'terrain' && e.point) {
+      const w = this.ctx.systems.world;
+      if (w?.waterDepthAt && w.waterDepthAt(e.point.x, e.point.z) > 0.04) return 'water';
+    }
+    return s;
   }
 
   /** Granada de humo: cortina densa de ~25 s que tapa la visión. */
@@ -202,8 +234,8 @@ export default class EffectsSystem {
   spawnImpact(point, normal, surface = 'dirt', direction = null, collider = null) {
     if (!this.ready || !point) return;
     recipes.impact(this, point, normal, surface, direction, 1);
-    if (surface !== 'flesh' && normal && this.lod(point, 90) > 0) {
-      this.decals.addBulletHole(point, normal, surface, collider ? collider.id : -1);
+    if (surface !== 'flesh' && surface !== 'water' && surface !== 'foliage' && normal && this.lod(point, 90) > 0) {
+      this.decals.addBulletHole(point, normal, surface, collider ? collider.id : -1, direction);
     }
   }
 

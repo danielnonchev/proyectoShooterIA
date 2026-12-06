@@ -8,6 +8,7 @@ import { mulberry32 } from '../core/noise.js';
 import { P, resetP } from './ParticlePool.js';
 import { F } from './textures.js';
 import { tracer } from './recipes.js';
+import { Battlefield } from './Battlefield.js';
 
 const _v = new THREE.Vector3();
 
@@ -20,6 +21,7 @@ export class Ambient {
     this.skyTimer = 10;  // fuego antiaéreo lejano (trazadoras + estallidos de flak)
     this.sky = [];       // eventos pendientes {time, kind:'flak'|'aa', ...}
     this.enabled = true;
+    this.battle = new Battlefield(fx); // fogonazos del horizonte, aviones y bengalas (M5)
   }
 
   build() {
@@ -46,6 +48,15 @@ export class Ambient {
       const d = half * (1.05 + rand() * 0.7);
       const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
       this.ids.push(fx.emitters.start('column', x, heightAt(x, z), z, { duration: Infinity, scale: 0.8 + rand() * 0.7, ambient: true }));
+    }
+
+    // Columnas muy lejanas y enormes en el horizonte (solo se ven como siluetas altas; de noche, con el resplandor del fuego)
+    const nFar = Math.round(1 + 2 * q);
+    for (let i = 0; i < nFar; i++) {
+      const a = rand() * Math.PI * 2;
+      const d = half * (2.5 + rand() * 0.9);
+      const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+      this.ids.push(fx.emitters.start('column', x, heightAt(x, z), z, { duration: Infinity, scale: 2 + rand() * 0.9, ambient: true }));
     }
 
     // Incendios en el mapa: estáticos metálicos medianos (probables vehículos) o puntos sueltos
@@ -87,6 +98,7 @@ export class Ambient {
 
   update(dt) {
     const fx = this.fx;
+    if (this.enabled) this.battle.update(dt);
     if (!this.bounds || !this.enabled) return;
     this.artilleryTimer -= dt;
     if (this.artilleryTimer <= 0) {
@@ -213,5 +225,5 @@ export class Ambient {
     fx.bus.emit('effects:flak', { position: new THREE.Vector3(x, y, z), distance: dist });
   }
 
-  clear() { this.salvo.length = 0; this.sky.length = 0; }
+  clear() { this.salvo.length = 0; this.sky.length = 0; this.battle.clear(); }
 }

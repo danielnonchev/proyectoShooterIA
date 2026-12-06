@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CreekWater } from './water.js';
 import { GroundDebris } from './ground.js';
+import { AGING } from './materials.js';
 
 export class Nature {
   /**
@@ -14,11 +15,13 @@ export class Nature {
     const u = terrainMat.userData.uniforms;
     this.terrainUniforms = u;
     this.water = new CreekWater(hf, heightTex);
+    AGING.uAgeHeight.value = heightTex; // las fachadas envejecidas miden su altura sobre el suelo con este heightmap
     this.debris = new GroundDebris(heightTex, u.uSplatA.value, u.uSplatB.value, u.uDetail.value);
     this.group = new THREE.Group();
     this.group.name = 'Nature';
     this.group.add(this.water.mesh, this.debris.group);
     this.rain = 0;
+    this.aging = AGING; // uniformes del envejecimiento de fachadas (uAgeAmount.value = 0..1)
   }
 
   setPreset(p) { this.debris.setDensity(p?.grassDensity ?? 0.5); }

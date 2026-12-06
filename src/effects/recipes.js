@@ -22,6 +22,8 @@ export const SURFACE_COLORS = {
   grass: [0.34, 0.31, 0.22], dirt: [0.4, 0.33, 0.24], mud: [0.2, 0.15, 0.1], sand: [0.62, 0.54, 0.4],
   rock: [0.45, 0.43, 0.4], asphalt: [0.28, 0.28, 0.28], concrete: [0.58, 0.57, 0.54], brick: [0.55, 0.32, 0.24],
   wood: [0.48, 0.36, 0.22], metal: [0.36, 0.34, 0.32], sandbag: [0.6, 0.53, 0.4], flesh: [0.35, 0.02, 0.02],
+  // materiales que EffectsSystem deduce del colisionador (no vienen de la física)
+  plaster: [0.8, 0.76, 0.68], stone: [0.62, 0.6, 0.56], water: [0.82, 0.88, 0.92], foliage: [0.16, 0.26, 0.08],
 };
 const EARTHY = new Set(['grass', 'dirt', 'mud', 'sand']);
 
@@ -37,6 +39,14 @@ function cone(out, dir, spread) {
 }
 
 // ───────────────────────── Impactos de bala ─────────────────────────
+// Cada material tiene su propia "firma": polvo, trozos, chispas o salpicadura distintos.
+//  plaster (revoque sobre ladrillo): polvo blanco denso + cascajos claros y algún ladrillo.
+//  brick / concrete / stone: polvo de su color, esquirlas angulosas; la piedra y el metal sacan chispas.
+//  wood: astillas largas y serrín. metal: lluvia de chispas y fogonazo; rebote si es rasante.
+//  grass / dirt / mud / sand: terrones, chorro de tierra, briznas. sandbag: chorrito de arena.
+//  water: columna de gotas y bruma. foliage: hojas que caen girando.
+const _rico = new THREE.Vector3();
+
 export function impact(fx, point, normal, surface = 'dirt', direction = null, scale = 1) {
   const lod = fx.lod(point, 150);
   if (lod <= 0) return;
@@ -44,8 +54,10 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
   const n = _t1.copy(normal || DOWN).normalize();
   if (normal == null) n.set(0, 1, 0);
   // Dirección de salpicadura: normal mezclada con la reflexión de la bala
+  let grazing = 0;
   if (direction) {
     _r.copy(direction).normalize();
+    grazing = 1 - Math.abs(_r.dot(n));            // 0 = de frente, 1 = rasante
     _r.addScaledVector(n, -2 * _r.dot(n));
     _s.copy(n).multiplyScalar(0.65).addScaledVector(_r, 0.35).normalize();
   } else _s.copy(n);
@@ -53,10 +65,15 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
   const c = SURFACE_COLORS[surface] || SURFACE_COLORS.dirt;
   const pr = fx.priority(1);
   if (pr <= 0) return;
-  const m = k * pr;
+  const m = k * pr * fx.detail;
+
+  if (surface === 'water') return splash(fx, point, m);
+  if (surface === 'foliage') return leaves(fx, point, n, m);
+  const mineral = surface === 'plaster' || surface === 'stone' || surface === 'brick' || surface === 'concrete' || surface === 'rock' || surface === 'asphalt';
 
   // Polvo
-  const puffs = Math.max(1, Math.round((EARTHY.has(surface) ? 4 : 3) * m));
+  const powder = surface === 'plaster';
+  const puffs = Math.max(1, Math.round((EARTHY.has(surface) ? 4 : powder ? 4 : 3) * m));
   for (let i = 0; i < puffs; i++) {
     resetP();
     at(point, 0.05);
@@ -65,8 +82,8 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
     cone(_v, _s, 0.45);
     P.vx = _v.x * sp; P.vy = _v.y * sp + 0.2; P.vz = _v.z * sp;
     P.frame = Math.random() < 0.5 ? F.DUST : smokeFrame();
-    P.size0 = rnd(0.12, 0.25); P.size1 = rnd(0.7, 1.4) * (surface === 'sand' || surface === 'sandbag' ? 1.4 : 1);
-    P.life = rnd(1.0, 2.2); P.alpha = rnd(0.4, 0.6);
+    P.size0 = rnd(0.12, 0.25); P.size1 = rnd(0.7, 1.4) * (surface === 'sand' || surface === 'sandbag' ? 1.4 : powder ? 1.1 : 1);
+    P.life = rnd(1.0, 2.2) * (powder ? 1.05 : 1); P.alpha = powder ? rnd(0.4, 0.55) : rnd(0.4, 0.6);
     const sh = rnd(0.85, 1.1);
     P.r0 = c[0] * sh; P.g0 = c[1] * sh; P.b0 = c[2] * sh;
     P.lit = 1; P.drag = 2.8; P.grav = 0.12; P.wind = 0.4; P.turb = 0.3;
@@ -79,7 +96,9 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
   let chips = 0, chipFrame = F.CHUNK, chipSize = 0.04, cr = c[0] * 0.7, cg = c[1] * 0.7, cb = c[2] * 0.7, stick = -1;
   switch (surface) {
     case 'concrete': case 'brick': case 'rock': case 'asphalt': chips = 7; chipSize = 0.035; cr = c[0] * 0.9; cg = c[1] * 0.9; cb = c[2] * 0.9; stick = 0.25; break;
-    case 'wood': chips = 6; chipFrame = F.SPLINTER; chipSize = 0.09; cr = 0.55; cg = 0.42; cb = 0.27; break;
+    case 'stone': chips = 9; chipSize = 0.03; cr = c[0] * 0.95; cg = c[1] * 0.95; cb = c[2] * 0.95; stick = 0.3; break;
+    case 'plaster': chips = 8; chipSize = 0.04; cr = 0.82; cg = 0.78; cb = 0.7; stick = 0.15; break;
+    case 'wood': chips = 9; chipFrame = F.SPLINTER; chipSize = 0.12; cr = 0.55; cg = 0.42; cb = 0.27; break;
     case 'grass': chips = 6; chipSize = 0.04; break;
     case 'dirt': case 'sand': chips = 6; chipSize = 0.04; break;
     case 'mud': chips = 3; chipSize = 0.05; break;
@@ -91,14 +110,30 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
   for (let i = 0; i < chips; i++) {
     resetP();
     at(point, 0.03);
-    const sp = rnd(2.5, 7);
-    cone(_v, _s, 0.6);
+    const sp = surface === 'wood' ? rnd(2, 6.5) : rnd(2.5, 7);
+    cone(_v, _s, surface === 'wood' ? 0.8 : 0.6);
     P.vx = _v.x * sp; P.vy = _v.y * sp + rnd(0.5, 2); P.vz = _v.z * sp;
     P.frame = chipFrame; P.size0 = P.size1 = chipSize * rnd(0.6, 1.4);
     P.life = rnd(0.7, 1.4); P.alpha = 1; P.r0 = cr; P.g0 = cg; P.b0 = cb; P.lit = 1;
-    P.grav = -9.8; P.drag = 0.4; P.rot = rnd(0, 6.28); P.rotV = rnd(-15, 15);
+    // astillas de madera más claras por dentro
+    if (surface === 'wood' && i % 3 === 0) { P.r0 = 0.74; P.g0 = 0.6; P.b0 = 0.4; }
+    // revoque: algún ladrillo asoma entre los cascajos
+    if (surface === 'plaster' && i % 4 === 0) { P.r0 = 0.5; P.g0 = 0.26; P.b0 = 0.19; }
+    P.grav = -9.8; P.drag = surface === 'wood' ? 0.8 : 0.4; P.rot = rnd(0, 6.28); P.rotV = rnd(-15, 15) * (surface === 'wood' ? 1.6 : 1);
     P.fadeIn = 0.001; P.fadeOut = 0.8; P.ground = ground; P.bounce = stick;
     fx.particles.spawn(P);
+  }
+  // Madera: serrín fino que se queda flotando
+  if (surface === 'wood') {
+    for (let i = 0; i < Math.max(1, Math.round(3 * m)); i++) {
+      resetP(); at(point, 0.04);
+      cone(_v, _s, 0.6); const sp = rnd(0.5, 1.6);
+      P.vx = _v.x * sp; P.vy = _v.y * sp + 0.3; P.vz = _v.z * sp;
+      P.frame = F.DUST; P.size0 = 0.08; P.size1 = rnd(0.35, 0.6); P.life = rnd(0.8, 1.5);
+      P.r0 = 0.62; P.g0 = 0.47; P.b0 = 0.3; P.lit = 1; P.alpha = 0.5;
+      P.drag = 2.4; P.grav = -0.2; P.wind = 0.3; P.fadeIn = 0.04; P.fadeOut = 0.5; P.rot = rnd(0, 6.28); P.ground = ground;
+      fx.particles.spawn(P);
+    }
   }
   // Hierba: briznas verdes
   if (surface === 'grass') {
@@ -109,6 +144,18 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
       P.frame = F.SPLINTER; P.size0 = P.size1 = rnd(0.05, 0.08); P.life = rnd(0.8, 1.4);
       P.r0 = 0.16; P.g0 = 0.24; P.b0 = 0.07; P.lit = 1; P.grav = -6; P.drag = 1.5; P.rotV = rnd(-12, 12);
       P.fadeIn = 0.001; P.fadeOut = 0.7; P.ground = ground; P.bounce = -1;
+      fx.particles.spawn(P);
+    }
+  }
+  // Terrones: trozos oscuros y pesados que describen un arco más alto
+  if (surface === 'grass' || surface === 'dirt' || surface === 'mud') {
+    for (let i = 0; i < Math.round(3 * m); i++) {
+      resetP(); at(point, 0.03);
+      const sp = rnd(2.2, 5);
+      P.vx = _s.x * sp * 0.5 + rnd(-0.6, 0.6); P.vy = rnd(2.5, 5.5); P.vz = _s.z * sp * 0.5 + rnd(-0.6, 0.6);
+      P.frame = F.CHUNK; P.size0 = P.size1 = rnd(0.045, 0.09); P.life = rnd(0.9, 1.5);
+      P.r0 = c[0] * 0.5; P.g0 = c[1] * 0.5; P.b0 = c[2] * 0.5; P.lit = 1;
+      P.grav = -11; P.drag = 0.15; P.rot = rnd(0, 6.28); P.rotV = rnd(-9, 9); P.fadeIn = 0.001; P.fadeOut = 0.8; P.ground = ground; P.bounce = -1;
       fx.particles.spawn(P);
     }
   }
@@ -135,15 +182,24 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
       fx.particles.spawn(P);
     }
   }
-  // Chispas: metal (muchas), roca/hormigón (alguna)
+  // Chispas: metal (muchas), piedra (a menudo), roca/hormigón (alguna)
   let sparks = 0;
   if (surface === 'metal') sparks = rint(8, 14);
+  else if (surface === 'stone') sparks = Math.random() < 0.6 ? rint(2, 5) : 0;
   else if ((surface === 'rock' || surface === 'concrete' || surface === 'asphalt') && Math.random() < 0.35) sparks = rint(1, 3);
   sparks = Math.round(sparks * m);
+  // Impacto rasante en metal/piedra: las chispas salen disparadas en la dirección del rebote
+  const ricochet = direction && grazing > 0.7 && (surface === 'metal' || surface === 'stone' || surface === 'rock');
+  if (ricochet) { sparks += Math.round(5 * m); _rico.copy(_r); }
   for (let i = 0; i < sparks; i++) {
     resetP(); at(point, 0.01);
-    cone(_v, _s, 0.55); const sp = rnd(4, 13);
-    P.vx = _v.x * sp; P.vy = _v.y * sp + rnd(0, 2); P.vz = _v.z * sp;
+    if (ricochet && i < sparks - 1) {
+      cone(_v, _rico, 0.18); const sp = rnd(10, 26);
+      P.vx = _v.x * sp; P.vy = _v.y * sp + rnd(0, 1.5); P.vz = _v.z * sp;
+    } else {
+      cone(_v, _s, 0.55); const sp = rnd(4, 13);
+      P.vx = _v.x * sp; P.vy = _v.y * sp + rnd(0, 2); P.vz = _v.z * sp;
+    }
     P.frame = F.SPARK; P.size0 = P.size1 = rnd(0.018, 0.03); P.stretch = 0.022;
     P.life = rnd(0.2, 0.55); P.r0 = 4.5; P.g0 = 2.6; P.b0 = 1.0; P.r1 = 1.6; P.g1 = 0.35; P.b1 = 0.05;
     P.add0 = 1; P.grav = -9.8; P.drag = 0.8; P.fadeIn = 0.001; P.fadeOut = 0.6;
@@ -154,6 +210,18 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
     resetP(); at(point, 0); P.x += n.x * 0.03; P.y += n.y * 0.03; P.z += n.z * 0.03;
     P.frame = F.FLASH; P.size0 = 0.2; P.size1 = 0.32; P.life = 0.06; P.rot = rnd(0, 6.28);
     P.r0 = 5; P.g0 = 3.6; P.b0 = 2.2; P.add0 = 1; P.fadeIn = 0.001; P.fadeOut = 0.3;
+    fx.particles.spawn(P);
+    // hilo de humo de pintura quemada
+    resetP(); at(point, 0.02); P.x += n.x * 0.06; P.y += n.y * 0.06; P.z += n.z * 0.06;
+    P.vx = n.x * 0.3; P.vy = 0.7; P.vz = n.z * 0.3;
+    P.frame = smokeFrame(); P.size0 = 0.05; P.size1 = 0.32; P.life = rnd(0.7, 1.1);
+    P.r0 = P.g0 = P.b0 = 0.3; P.lit = 1; P.alpha = 0.28; P.drag = 1.5; P.grav = 0.5; P.fadeIn = 0.05; P.fadeOut = 0.6; P.rot = rnd(0, 6.28); P.sizePow = 2;
+    fx.particles.spawn(P);
+  } else if (surface === 'stone' || ((surface === 'rock' || surface === 'concrete') && mineral && Math.random() < 0.3)) {
+    // chispazo corto sobre piedra
+    resetP(); at(point, 0); P.x += n.x * 0.03; P.y += n.y * 0.03; P.z += n.z * 0.03;
+    P.frame = F.FLASH; P.size0 = 0.14; P.size1 = 0.22; P.life = 0.05; P.rot = rnd(0, 6.28);
+    P.r0 = 3.4; P.g0 = 2.8; P.b0 = 2.1; P.add0 = 1; P.fadeIn = 0.001; P.fadeOut = 0.3;
     fx.particles.spawn(P);
   }
   // Tierra: chorro vertical de suciedad (spurt)
@@ -168,6 +236,59 @@ export function impact(fx, point, normal, surface = 'dirt', direction = null, sc
       fx.particles.spawn(P);
     }
   }
+}
+
+/** Salpicadura en el agua: columna de gotas, bruma y un par de chorritos laterales. */
+function splash(fx, point, m) {
+  const y0 = point.y;
+  const drops = Math.max(3, Math.round(9 * m));
+  for (let i = 0; i < drops; i++) {
+    resetP(); P.x = point.x + rnd(-0.06, 0.06); P.y = y0 + 0.02; P.z = point.z + rnd(-0.06, 0.06);
+    const a = rnd(0, 6.28), h = rnd(0.2, 1.1), sp = rnd(1.2, 3.8) * (0.4 + 0.6 * h);
+    P.vx = Math.cos(a) * sp * 0.55; P.vy = rnd(2.6, 6.2); P.vz = Math.sin(a) * sp * 0.55;
+    P.frame = F.SPARK; P.size0 = P.size1 = rnd(0.028, 0.05); P.stretch = 0.03;
+    P.life = rnd(0.5, 0.9); P.r0 = 0.82; P.g0 = 0.9; P.b0 = 0.95; P.lit = 0.9; P.alpha = 0.9;
+    P.grav = -9.8; P.drag = 0.3; P.fadeIn = 0.001; P.fadeOut = 0.6; P.ground = y0 - 0.02; P.bounce = -1;
+    fx.particles.spawn(P);
+  }
+  // Bruma blanca que sube y se abre
+  for (let i = 0; i < Math.max(2, Math.round(3 * m)); i++) {
+    resetP(); P.x = point.x + rnd(-0.1, 0.1); P.y = y0 + 0.05; P.z = point.z + rnd(-0.1, 0.1);
+    P.vx = rnd(-0.3, 0.3); P.vy = rnd(0.9, 1.8); P.vz = rnd(-0.3, 0.3);
+    P.frame = Math.random() < 0.5 ? F.DUST : F.BLOOD; P.size0 = rnd(0.12, 0.2); P.size1 = rnd(0.55, 0.9); P.life = rnd(0.45, 0.8);
+    P.r0 = 0.86; P.g0 = 0.92; P.b0 = 0.96; P.lit = 1; P.alpha = 0.55; P.drag = 2.2; P.grav = -1.5;
+    P.fadeIn = 0.03; P.fadeOut = 0.55; P.rot = rnd(0, 6.28); P.ground = y0 - 0.02; P.sizePow = 2;
+    fx.particles.spawn(P);
+  }
+  // Destello de la gota central
+  resetP(); P.x = point.x; P.y = y0 + 0.12; P.z = point.z;
+  P.vy = 3.2; P.frame = F.SPARK; P.size0 = 0.07; P.size1 = 0.05; P.stretch = 0.06; P.life = 0.3;
+  P.r0 = 1.4; P.g0 = 1.5; P.b0 = 1.6; P.add0 = 0.5; P.grav = -11; P.fadeIn = 0.001; P.fadeOut = 0.7; P.ground = y0 - 0.02;
+  fx.particles.spawn(P);
+}
+
+/** Impacto en follaje: hojas y briznas que caen girando y una pizca de polvo verde. */
+function leaves(fx, point, n, m) {
+  const ground = fx.physics.getHeightAt(point.x, point.z);
+  const cnt = Math.max(3, Math.round(9 * m));
+  for (let i = 0; i < cnt; i++) {
+    resetP(); at(point, 0.12);
+    const sp = rnd(0.8, 3.2);
+    cone(_v, _s.copy(n), 0.9);
+    P.vx = _v.x * sp; P.vy = _v.y * sp + rnd(0.2, 1.4); P.vz = _v.z * sp;
+    P.frame = F.SPLINTER; P.size0 = P.size1 = rnd(0.07, 0.13); P.stretch = 0;
+    P.life = rnd(1.2, 2.4);
+    const g = rnd(0.7, 1.2), dry = Math.random() < 0.25;
+    P.r0 = (dry ? 0.34 : 0.13) * g; P.g0 = (dry ? 0.28 : 0.24) * g; P.b0 = (dry ? 0.1 : 0.06) * g; P.lit = 1; P.alpha = 1;
+    P.grav = -1.6; P.drag = 2.2; P.wind = 0.8; P.turb = 1.2; P.rot = rnd(0, 6.28); P.rotV = rnd(-9, 9);
+    P.fadeIn = 0.001; P.fadeOut = 0.4; P.ground = ground; P.bounce = -1;
+    fx.particles.spawn(P);
+  }
+  resetP(); at(point, 0.05);
+  P.vx = n.x * 0.4; P.vy = 0.3; P.vz = n.z * 0.4;
+  P.frame = F.DUST; P.size0 = 0.15; P.size1 = 0.7; P.life = 0.9; P.r0 = 0.2; P.g0 = 0.28; P.b0 = 0.1; P.lit = 1; P.alpha = 0.3;
+  P.drag = 2; P.grav = -0.2; P.fadeIn = 0.04; P.fadeOut = 0.5; P.rot = rnd(0, 6.28); P.ground = ground;
+  fx.particles.spawn(P);
 }
 
 // ───────────────────────── Sangre ─────────────────────────

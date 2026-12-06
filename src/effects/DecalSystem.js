@@ -11,6 +11,8 @@ const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _n = new THREE.Vector3();
+const _t = new THREE.Vector3();
+const _b = new THREE.Vector3();
 const Z = new THREE.Vector3(0, 0, 1);
 
 const FADE_FRACTION = 0.12;
@@ -18,13 +20,15 @@ const FADE_FRACTION = 0.12;
 // Celda de decal por superficie
 const SURFACE_DECAL = {
   concrete: [D.CONCRETE0, D.CONCRETE1], asphalt: [D.ROCK], rock: [D.ROCK], brick: [D.BRICK],
-  metal: [D.METAL], wood: [D.WOOD], grass: [D.DIRT], dirt: [D.DIRT], mud: [D.DIRT], sand: [D.DIRT],
-  sandbag: [D.SANDBAG],
+  metal: [D.METAL], wood: [D.WOOD], grass: [D.EARTH], dirt: [D.EARTH], mud: [D.EARTH], sand: [D.EARTH],
+  sandbag: [D.SANDBAG], plaster: [D.PLASTER], stone: [D.STONE],
 };
 const SURFACE_SIZE = {
   concrete: 0.17, asphalt: 0.13, rock: 0.15, brick: 0.18, metal: 0.09, wood: 0.13,
-  grass: 0.16, dirt: 0.18, mud: 0.2, sand: 0.2, sandbag: 0.13,
+  grass: 0.2, dirt: 0.22, mud: 0.24, sand: 0.24, sandbag: 0.13, plaster: 0.34, stone: 0.24,
 };
+// Superficies duras donde un impacto rasante deja un surco de rebote en vez de un agujero
+const RICOCHET = { metal: 0.55, stone: 0.5, rock: 0.5, concrete: 0.4, asphalt: 0.35 };
 
 export class DecalSystem {
   constructor(ctx, atlas, scorchTex, capacity = 400, scorchCount = 16) {
@@ -114,7 +118,16 @@ export class DecalSystem {
   }
 
   /** Agujero de bala según la superficie. */
-  addBulletHole(point, normal, surface, colliderId = -1) {
+  addBulletHole(point, normal, surface, colliderId = -1, direction = null) {
+    // Impacto muy rasante en superficie dura: rozadura alargada orientada con la bala
+    const rico = direction && RICOCHET[surface];
+    if (rico) {
+      const c = Math.abs(direction.x * normal.x + direction.y * normal.y + direction.z * normal.z);
+      if (c < rico * 0.5) {
+        this.add(point, normal, D.SCRATCH, (SURFACE_SIZE[surface] || 0.15) * (2.4 + Math.random() * 1.2), colliderId, 0.95, direction);
+        return;
+      }
+    }
     const cells = SURFACE_DECAL[surface] || SURFACE_DECAL.concrete;
     const cell = cells[(Math.random() * cells.length) | 0];
     const size = (SURFACE_SIZE[surface] || 0.15) * (0.8 + Math.random() * 0.45);
@@ -122,12 +135,21 @@ export class DecalSystem {
   }
 
   /** Decal genérico. cell = índice del atlas, size en metros. */
-  add(point, normal, cell, size, colliderId = -1, opacity = 1) {
+  add(point, normal, cell, size, colliderId = -1, opacity = 1, alignDir = null) {
     const i = this.head;
     _n.copy(normal);
     if (_n.lengthSq() < 1e-6) _n.set(0, 1, 0); else _n.normalize();
     _q.setFromUnitVectors(Z, _n);
     _qz.setFromAxisAngle(Z, Math.random() * Math.PI * 2);
+    if (alignDir) {
+      // eje X local del decal = dirección de la bala proyectada sobre la superficie
+      _t.copy(alignDir).addScaledVector(_n, -alignDir.dot(_n));
+      if (_t.lengthSq() > 1e-6) {
+        _t.normalize(); _b.crossVectors(_n, _t);
+        _m.makeBasis(_t, _b, _n); _q.setFromRotationMatrix(_m);
+        _qz.identity();
+      }
+    }
     _q.multiply(_qz);
     _p.copy(point).addScaledVector(_n, 0.012);
     _s.set(size, size, 1);
