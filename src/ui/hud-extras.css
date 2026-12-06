@@ -113,7 +113,7 @@
 .scoreboard .sb-foot { margin-top: 10px; font-size: 10px; letter-spacing: 2px; color: var(--fda-faint); text-align: right; }
 
 /* Despliegue: clases y reanimación */
-.dp-classes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.dp-classes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 .dp-class {
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px; cursor: pointer;
   background: rgba(255,255,255,.03); border: 1px solid var(--fda-line); color: var(--fda-dim); font-family: var(--fda-font); font-stretch: condensed;
@@ -156,7 +156,7 @@
 @media (max-width: 800px) { .end-hero { grid-template-columns: 1fr; } }
 
 /* Pausa: clase */
-.pause-classes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; margin: 4px 0 2px; }
+.pause-classes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; width: 100%; margin: 4px 0 2px; }
 .pause-cls {
   display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px; cursor: pointer; font-family: var(--fda-font); font-stretch: condensed;
   font-size: 10px; letter-spacing: 1.5px; color: var(--fda-dim); background: rgba(255,255,255,.03); border: 1px solid var(--fda-line);
@@ -196,3 +196,26 @@
 .ts-gun.ready { color: #8fd17a; }
 .ts-hint { position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); font-size: 11px; color: rgba(255,255,255,.55); letter-spacing: .08em; }
 body.in-tank-sight .hx-vehicle { opacity: .35; }
+
+/* ── Vehículos: plazas (F1–F4), mira de la ametralladora y reaparición ── */
+.hx-v-seats { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.hx-seat {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 2px; font-size: 10px; letter-spacing: 1px;
+  color: var(--fda-faint); background: rgba(255,255,255,.04); border: 1px solid rgba(236,232,220,.12);
+}
+.hx-seat i { font-style: normal; font-size: 9px; padding: 0 3px; border: 1px solid rgba(236,232,220,.25); color: var(--fda-dim); }
+.hx-seat.me { color: var(--fda-amber-2); border-color: var(--fda-amber); background: var(--fda-amber-a, rgba(232,163,61,.12)); }
+.hx-seat.me i { border-color: var(--fda-amber); color: var(--fda-amber); }
+.hx-seat.taken { color: var(--fda-blue, #6fa8ff); text-decoration: line-through; opacity: .75; }
+.hx-v-cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.hx-v-cross i { position: absolute; background: rgba(236,232,220,.9); box-shadow: 0 0 2px rgba(0,0,0,.8); }
+.hx-v-cross .l, .hx-v-cross .r { width: 12px; height: 2px; top: -1px; }
+.hx-v-cross .l { left: -18px; } .hx-v-cross .r { left: 6px; }
+.hx-v-cross .t, .hx-v-cross .b { width: 2px; height: 12px; left: -1px; }
+.hx-v-cross .t { top: -18px; } .hx-v-cross .b { top: 6px; }
+.hx-v-cross.hot i { background: var(--fda-red); }
+.hx-vresp {
+  padding: 4px 8px; font-size: 11px; letter-spacing: 1.2px; line-height: 1.5; color: var(--fda-dim);
+  background: linear-gradient(90deg, rgba(10,12,9,.55), rgba(10,12,9,.1)); border-left: 2px solid var(--fda-red);
+}
+.hx-vresp b { color: var(--fda-fg); font-weight: 700; }

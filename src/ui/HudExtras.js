@@ -1,4 +1,5 @@
-// Elementos del HUD para clases, rachas, reanimación, prismáticos, vehículos y marcas de enemigos.
+// Elementos del HUD para clases, rachas, reanimación, prismáticos, vehículos (plazas, ametralladora, reaparición),
+// reparación con soplete y marcas de enemigos.
 import * as THREE from 'three';
 import './hud-extras.css';
 import { h, setText, show, escapeHtml } from './dom.js';
@@ -23,7 +24,9 @@ export class HudExtras {
     this.stName = h('span.hx-s-name');
     this.stPips = h('div.hx-pips');
     this.streak = h('div.hx-streak', h('span.hx-key', 'X'), this.stName, this.stPips);
-    this.kit = h('div.hx-kit', h('div.hx-cls', this.clsIcon, this.clsName), this.gadget, this.streak);
+    // Vehículos propios destruidos: cuánto falta para que reaparezcan y dónde
+    this.vResp = h('div.hx-vresp.is-hidden');
+    this.kit = h('div.hx-kit', this.vResp, h('div.hx-cls', this.clsIcon, this.clsName), this.gadget, this.streak);
 
     // Aviso central (reanimar / subir a vehículo) con barra de progreso
     this.promptText = h('div.hx-prompt-text');
@@ -44,7 +47,10 @@ export class HudExtras {
     this.vSpeed = h('div.hx-v-speed');
     this.vGun = h('div.hx-v-gun');
     this.vHelp = h('div.hx-v-help');
-    this.vehicle = h('div.hx-vehicle.is-hidden', this.vName, h('div.hx-v-hp', this.vHpFill), h('div.hx-v-row', this.vSpeed, this.vGun), this.vHelp);
+    this.vSeats = h('div.hx-v-seats');
+    this.vehicle = h('div.hx-vehicle.is-hidden', this.vName, h('div.hx-v-hp', this.vHpFill), h('div.hx-v-row', this.vSpeed, this.vGun), this.vSeats, this.vHelp);
+    // Mira de la ametralladora montada (plaza del artillero)
+    this.vCross = h('div.hx-v-cross.is-hidden', h('i.l'), h('i.r'), h('i.t'), h('i.b'));
 
     // Marcas de enemigos avistados
     this.spots = h('div.hx-spots');
@@ -54,7 +60,7 @@ export class HudExtras {
     // Indicador de voz
     this.voice = h('div.hx-voice.is-hidden');
 
-    this.el = h('div.hx', this.spots, this.kit, this.prompt, this.bino, this.vehicle, this.voice);
+    this.el = h('div.hx', this.spots, this.kit, this.prompt, this.bino, this.vehicle, this.vCross, this.voice);
     hud.el.appendChild(this.el);
     this._listen();
   }
@@ -78,6 +84,10 @@ export class HudExtras {
     bus.on('support:resupply', () => { this._flash(this.gadget); });
     bus.on('voice:error', (e) => this.hud._pushNotice('MICRÓFONO NO DISPONIBLE', e?.reason === 'denied' ? 'Permite el micrófono en el navegador para hablar con V' : 'Este navegador no admite chat de voz', 'red'));
     bus.on('vehicle:destroyed', (e) => { if (e?.by?.isPlayer && e.team !== e.by.team) this.hud._pushNotice('VEHÍCULO DESTRUIDO', e.type === 'tank' ? 'Tanque enemigo fuera de combate' : 'Jeep enemigo fuera de combate', 'amber'); });
+    bus.on('vehicle:respawn', (e) => {
+      const mine = this.ctx.systems.game?.myTeam?.() || this.ctx.systems.player?.entity?.team;
+      if (e?.team && e.team === mine) this.hud._pushNotice(e.type === 'tank' ? 'TANQUE DISPONIBLE' : 'JEEP DISPONIBLE', `Ha reaparecido en ${e.where === 'Base' || !e.where ? 'la base' : 'la bandera ' + e.where}`, 'blue');
+    });
   }
 
   _flash(el) { el.animate([{ background: 'rgba(232,163,61,.35)' }, { background: 'transparent' }], { duration: 500 }); }
@@ -134,6 +144,7 @@ export class HudExtras {
       if (rw) setText(this.stName, `${rw.name.toUpperCase()} LISTA${st.rewards.length > 1 ? ` (+${st.rewards.length - 1})` : ''}`);
       else if (st.next) setText(this.stName, `RACHA ${st.count} · ${st.next.kills - st.count} PARA ${st.next.short}`);
       else setText(this.stName, `RACHA ${st.count}`);
+      this._updateVehicleRespawn(game, pe);
       const max = STREAKS[STREAKS.length - 1].kills;
       const pips = Math.min(st.count, max);
       if (this._pips !== pips) {
@@ -146,7 +157,9 @@ export class HudExtras {
     const veh = systems.game.vehicles;
     const sup = game.support;
     let promptSet = false;
-    if (alive && veh) {
+    // Con el soplete en la mano manda la reparación sobre "subir al vehículo"
+    if (alive) promptSet = this._repairPrompt(systems.weapons);
+    if (!promptSet && alive && veh) {
       const vp = veh.getPrompt?.();
       if (vp) { this.setPrompt(vp); promptSet = true; }
     }
@@ -167,20 +180,32 @@ export class HudExtras {
     const vs = veh?.getHudState?.();
     show(this.vehicle, !!vs);
     show(this.kit, !vs);
-    const vt = vs ? vs.type : '';
+    const vt = vs ? `${vs.type}:${vs.role}` : '';
     if (vt !== this._vt) {
       this._vt = vt;
       this.hud.el.classList.toggle('in-vehicle', !!vs);
-      this.hud.el.classList.toggle('in-jeep', vt === 'jeep');
-      setText(this.vHelp, vt === 'tank' ? 'W/S avanzar · A/D girar · Ratón: torreta · Clic: cañón · Clic dcho: mirilla · F: bajar' : 'W/S acelerar · A/D girar · Espacio: freno de mano · F: bajar');
+      this.hud.el.classList.toggle('in-jeep', vs?.type === 'jeep');
+      let help = '';
+      if (vs?.role === 'gunner') help = 'Ratón: apuntar · Clic: ametralladora (se recalienta) · F1–F4: plaza · F: bajar';
+      else if (vs?.role === 'passenger') help = 'Ratón: mirar alrededor · F1–F4: cambiar de plaza · F: bajar';
+      else if (vs?.type === 'tank') help = 'W/S avanzar · A/D girar · Ratón: torreta · Clic: cañón · Clic dcho: mirilla · F1–F4: plaza · F: bajar';
+      else if (vs) help = 'W/S acelerar · A/D girar · Espacio: freno de mano · F1–F4: plaza · F: bajar';
+      setText(this.vHelp, help);
     }
+    show(this.vCross, !!vs?.crosshair);
+    if (vs?.crosshair) this.vCross.classList.toggle('hot', !!vs.overheat);
     if (vs) {
       setText(this.vName, vs.name);
       this.vHpFill.style.transform = `scaleX(${vs.hp.toFixed(3)})`;
       this.vehicle.classList.toggle('low', vs.hp < 0.3);
       setText(this.vSpeed, `${Math.round(vs.speed)} km/h`);
       setText(this.vGun, vs.gun || '');
-    }
+      const key = vs.seats.map((x) => (x.me ? 'm' : x.taken ? 't' : 'f')).join('');
+      if (key !== this._seatKey) {
+        this._seatKey = key;
+        this.vSeats.innerHTML = vs.seats.map((x) => `<span class="hx-seat${x.me ? ' me' : x.taken ? ' taken' : ''}"><i>${x.key}</i>${escapeHtml(x.name)}</span>`).join('');
+      }
+    } else this._seatKey = '';
 
     // Voz
     const vc = systems.net?.voice;
@@ -192,6 +217,39 @@ export class HudExtras {
     }
 
     this._updateSpots(camera);
+  }
+
+  /** Soplete del ingeniero: progreso de la reparación del vehículo al que apunta. Devuelve true si muestra algo. */
+  _repairPrompt(w) {
+    if (!w) return false;
+    const rt = w.repairTarget;
+    if (w.torchLocked && (rt || w.toolOn || w.getCurrentWeapon?.().kind === 'tool')) {
+      this.setPrompt('SOPLETE <b>SOBRECALENTADO</b> · espera a que se enfríe', 1 - w.torchHeat);
+      return true;
+    }
+    if (!rt) return false;
+    const f = Math.max(0, Math.min(1, rt.hp / rt.T.hp));
+    const name = escapeHtml(rt.T.name);
+    const pct = Math.floor(f * 100);
+    if (f >= 0.999) this.setPrompt(`<b>${name}</b> sin daños`);
+    else if (w.toolOn) this.setPrompt(`REPARANDO <b>${name}</b> · ${pct} %`, f);
+    else this.setPrompt(`Mantén <span class="hx-key">CLIC</span> para reparar el <b>${name}</b> · ${pct} %`, f);
+    return true;
+  }
+
+  /** Línea sobre el kit con los vehículos propios destruidos y su cuenta atrás. */
+  _updateVehicleRespawn(game, pe) {
+    const veh = game.vehicles;
+    const team = game.myTeam?.() || pe.team;
+    const down = veh?.getRespawnInfo ? veh.getRespawnInfo(team).filter((x) => !x.alive) : [];
+    show(this.vResp, down.length > 0);
+    if (!down.length) return;
+    const txt = down.map((x) => {
+      const n = x.type === 'tank' ? 'TANQUE' : 'JEEP';
+      const where = !x.where || x.where === 'Base' ? 'BASE' : `BANDERA ${x.where.toUpperCase()}`;
+      return `<b>${n}</b> REAPARECE EN ${Math.ceil(x.respawnIn)} s · ${escapeHtml(where)}`;
+    }).join('<br>');
+    if (txt !== this._vrTxt) { this._vrTxt = txt; this.vResp.innerHTML = txt; }
   }
 
   /** Rombos rojos sobre los enemigos marcados (francotirador / reconocimiento). */

@@ -1,12 +1,12 @@
 // Arma en primera persona: modelos, pose (cadera/ADS/sprint/cambio), balanceo, inercia al girar,
 // retroceso visual, animaciones de recarga y de lanzamiento de granada, fogonazo con luz.
 import * as THREE from 'three';
-import { buildAR7, buildP9, buildHalcon, buildGrenadeVM } from './models.js';
+import { buildAR7, buildP9, buildHalcon, buildGrenadeVM, buildLC90, buildTorch } from './models.js';
 import { SpringV3, Spring1, clamp, lerp, smooth, seg } from './util.js';
 import * as T from './textures.js';
 import { VM_FOV } from './catalog.js';
 
-const BUILDERS = { ar7: buildAR7, halcon: buildHalcon, p9: buildP9, grenade: buildGrenadeVM };
+const BUILDERS = { ar7: buildAR7, halcon: buildHalcon, p9: buildP9, grenade: buildGrenadeVM, lc90: buildLC90, torch: buildTorch };
 
 const _v = new THREE.Vector3();
 const _hp = new THREE.Vector3();
@@ -278,6 +278,34 @@ export class ViewModel {
       this._reloading = false;
       if (m.arms) { m.arms.left.hand.position.copy(m.arms.left.restPos); m.arms.left.update(); }
       if (m.parts.mag && m.rest) { m.parts.mag.position.copy(m.rest.mag.pos); m.parts.mag.visible = true; }
+    }
+
+    // ── Lanzacohetes: cohete visible solo si está cargado; recarga por la boca ──
+    if (cfg.kind === 'launcher') {
+      const rk = m.parts.rocket;
+      if (s.reloadT >= 0) {
+        const t = s.reloadT;
+        const dip = seg(t, 0, 0.18) * (1 - seg(t, 0.82, 1));
+        py -= 0.1 * dip; px -= 0.03 * dip; pz += 0.05 * dip;
+        rx += 0.55 * dip; rz += 0.35 * dip; ry += 0.15 * dip;
+        if (rk) {
+          rk.visible = t > 0.45;
+          // El cohete entra deslizando en el tubo
+          const ins = seg(t, 0.45, 0.68);
+          rk.position.z = m.rest.rocket.pos.z - 0.25 * (1 - ins);
+        }
+      } else if (rk) {
+        rk.visible = !!s.loaded;
+        rk.position.z = m.rest.rocket.pos.z;
+      }
+    } else if (cfg.kind === 'tool' && m.flame) {
+      // Soplete: llama con parpadeo mientras se mantiene el gatillo
+      m.flame.visible = !!s.toolOn;
+      if (s.toolOn) {
+        const f = 0.85 + Math.sin(this.t * 61) * 0.1 + Math.sin(this.t * 23.7) * 0.08;
+        m.flame.scale.set(1, 1, f);
+        px += Math.sin(this.t * 47) * 0.0008; py += Math.sin(this.t * 53) * 0.0008;
+      }
     }
 
     // ── Lanzamiento de granada ──

@@ -476,6 +476,76 @@ export function buildLC90() {
   return model;
 }
 
+// ───────────────────────────── Soplete de reparación (Ingeniero) ─────────────────────────────
+let _flameMats = null;
+function flameMats() {
+  if (_flameMats) return _flameMats;
+  const add = (r, g, b, o) => new THREE.MeshBasicMaterial({
+    color: new THREE.Color(r, g, b), transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending,
+    toneMapped: false, fog: false,
+  });
+  _flameMats = { outer: add(0.5, 0.9, 3.2, 0.75), inner: add(3, 3, 3.4, 0.95) };
+  return _flameMats;
+}
+
+export function buildTorch() {
+  const M = getMaterials();
+  const group = new THREE.Group();
+  group.name = 'Soplete';
+  const model = { id: 'torch', group, parts: {} };
+  const b = new PartBuilder();
+  const BY = 0.035, NY = 0.082;
+
+  // Empuñadura de pistola y bloque de válvulas
+  b.side(M.polymer, [[-0.045, 0.004], [0.004, 0.002], [-0.004, -0.03], [-0.022, -0.104], [-0.066, -0.104],
+    [-0.06, -0.04], [-0.058, 0.006], [-0.05, 0.013]], 0.03, 0, 0.004);
+  b.rbox(M.anodized, 0.036, 0.05, 0.09, 0.006, 0, 0.03, -0.03);
+  b.box(M.polymer, 0.011, 0.005, 0.05, 0, -0.035, -0.03);
+  // Botella de gas (la agarra la mano izquierda)
+  b.cylZ(M.polymerOD, 0.033, 0.033, 0.21, 0, BY, -0.19, 24);
+  b.latheZ(M.polymerOD, [[0.033, -0.295], [0.026, -0.31], [0.012, -0.318]], 0, BY, 0, 20);
+  b.cylZ(M.yellow, 0.0335, 0.0335, 0.012, 0, BY, -0.12, 24);
+  b.cylZ(M.yellow, 0.0335, 0.0335, 0.012, 0, BY, -0.27, 24);
+  // Lanza: tubo, rueda de la válvula y boquilla de latón
+  b.cylBetween(M.steel, 0.0055, [0, 0.055, -0.06], [0, NY, -0.1], 8);
+  b.cylZ(M.steel, 0.0055, 0.0055, 0.3, 0, NY, -0.25, 10);
+  b.cylX(M.steel, 0.006, 0.03, 0.0, 0.07, -0.075, 10);
+  b.add(new THREE.TorusGeometry(0.014, 0.003, 6, 14), M.yellow, [0.018, 0.07, -0.075], [0, PI / 2, 0]);
+  b.cylZ(M.brass, 0.008, 0.011, 0.045, 0, NY, -0.42, 14);
+  b.cylZ(M.recess, 0.005, 0.005, 0.002, 0, NY, -0.4435, 10);
+  b.build(group);
+
+  {
+    const p = makePart(group, 'trigger', [0, -0.008, -0.022]);
+    p.b.box(M.steel, 0.005, 0.016, 0.005, 0, -0.007, 0, [-0.2, 0, 0]);
+    p.done();
+    model.parts.trigger = p.group;
+  }
+  { // Llama (aditiva): solo visible mientras se repara
+    const F = flameMats();
+    const flame = new THREE.Group();
+    flame.position.set(0, NY, -0.445);
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.11, 10, 1, true), F.outer);
+    outer.rotation.x = -PI / 2; outer.position.z = -0.055;
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.05, 8, 1, true), F.inner);
+    inner.rotation.x = -PI / 2; inner.position.z = -0.025;
+    for (const m of [outer, inner]) { m.renderOrder = 4; m.frustumCulled = false; flame.add(m); }
+    flame.visible = false;
+    group.add(flame);
+    model.flame = flame;      // fuera de parts: _resetParts no debe mostrarla
+  }
+  storeRest(model);
+  model.points = {
+    muzzle: V(0, NY, -0.47),
+    ads: V(0, 0.105, -0.1),
+  };
+  flashAnchor(model, model.points.muzzle);
+  addArms(model,
+    { key: 'R_pistol', opts: { r: 0.017, index: 'trigger' }, pos: V(0, -0.05, 0.032), y: V(0, 0.974, -0.225), z: V(0.3, 0, 1), elbow: [0.08, -0.26, 0.34] },
+    { key: 'L_guard_s', opts: { r: 0.033, mirror: true }, pos: V(0, BY, -0.2), y: V(0, 0, -1), z: V(-1, 0.25, 0), elbow: [-0.2, -0.31, -0.02] });
+  return model;
+}
+
 // ───────────────────────────── Granada ─────────────────────────────
 let grenadeGeos = null;
 /** Geometrías compartidas de la granada: [{geometry, material}] (cuerpo) y anilla aparte. */

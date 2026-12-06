@@ -1,12 +1,16 @@
 // Herramientas de clase del jugador local y objetos desplegables.
-//   T : herramienta de la clase (humo · bolsa médica · caja de munición · marcar enemigo)
+//   T : herramienta de la clase (humo · bolsa médica · caja de munición · mina antitanque · marcar enemigo)
 //   F : (mantener) reanimar a un aliado caído — solo médicos
 // Las bolsas y cajas curan / reabastecen a los aliados cercanos. En multijugador cada equipo aplica el
 // efecto a su propio soldado (y el anfitrión a sus bots); la colocación viaja por red ('X').
+// Minas antitanque (Ingeniero): máximo MAX_AT_MINES por jugador; solo las pisa un vehículo con ocupantes
+// enemigos. Detona quien tiene la autoridad del vehículo (su conductor, o el anfitrión) y lo avisa con 'Vm'.
 import * as THREE from 'three';
-import { getClass, REVIVE_WINDOW, REVIVE_TIME, REVIVE_RANGE } from './Classes.js';
+import { getClass, REVIVE_WINDOW, REVIVE_TIME, REVIVE_RANGE, MAX_AT_MINES } from './Classes.js';
 
 const ITEM_LIFE = 40;
+const MINE_LIFE = 300;          // las minas duran mucho más que bolsas y cajas
+const MINE = { damage: 90, radius: 4.5, vehicle: 420 };
 const ITEM_RADIUS = 4.5;
 const HEAL_RATE = 9;           // vida / s junto a una bolsa médica
 const _v = new THREE.Vector3();
@@ -25,6 +29,9 @@ function mats() {
   return _mats;
 }
 
+let _mineGeo = null;
+function mineGeo() { return _mineGeo || (_mineGeo = new THREE.CylinderGeometry(0.17, 0.19, 0.09, 16)); }
+
 function buildItem(kind) {
   const M = mats();
   const g = new THREE.Group();
@@ -32,6 +39,13 @@ function buildItem(kind) {
     const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
     o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; g.add(o); return o;
   };
+  if (kind === 'atmine') {
+    // Mina circular aplanada con placa de presión y asa
+    const o = new THREE.Mesh(mineGeo(), M.olive); o.position.y = 0.045; o.castShadow = true; o.receiveShadow = true; g.add(o);
+    box(0.16, 0.025, 0.16, M.dark, 0, 0.1, 0);
+    box(0.05, 0.02, 0.05, M.brass, 0, 0.118, 0);
+    return g;
+  }
   if (kind === 'ammo') {
     box(0.62, 0.34, 0.38, M.olive, 0, 0.17, 0);
     box(0.64, 0.05, 0.4, M.dark, 0, 0.345, 0);
@@ -71,7 +85,71 @@ export class Support {
   /** Estado para el HUD. */
   getGadgetState() {
     const c = this.cls;
-    return { name: c.gadgetName, cls: c.id, ready: this.cdLeft <= 0, cdLeft: Math.max(0, this.cdLeft), cd: c.gadgetCd };
+    let name = c.gadgetName;
+    if (c.gadget === 'atmine') name = `${name} · ${this._myMines().length}/${MAX_AT_MINES}`;
+    return { name, cls: c.id, ready: this.cdLeft <= 0, cdLeft: Math.max(0, this.cdLeft), cd: c.gadgetCd };
+  }
+
+  _myMines() {
+    const pe = this.ctx.systems.player?.entity;
+    return this.items.filter((it) => it.kind === 'atmine' && it.owner === pe);
+  }
+
+  /** Coloca una mina delante del jugador; con el máximo puesto se retira la más antigua. */
+  _placeMine(pe) {
+    const mine = this._myMines();
+    if (mine.length >= MAX_AT_MINES) this._removeItem(mine[0]);
+    return this.placeItem('atmine', this._groundPoint(_v), pe.team, pe);
+  }
+
+  _removeItem(it) {
+    const i = this.items.indexOf(it);
+    if (i >= 0) this.items.splice(i, 1);
+    it.mesh.removeFromParent();
+  }
+
+  // ───────────────────────── Minas antitanque ─────────────────────────
+  /** ¿Pisa algún vehículo enemigo esta mina? Solo comprueban los vehículos de los que somos autoridad. */
+  _checkMine(it, veh) {
+    for (const v of veh.list) {
+      if (!v.alive || !veh.isAuthority(v)) continue;
+      const occ = veh.occupantTeam(v);
+      if (!occ || occ === it.team) continue;
+      const dx = it.pos.x - v.pos.x, dz = it.pos.z - v.pos.z;
+      if (dx * dx + dz * dz > 16) continue;
+      if (Math.abs(it.pos.y - v.pos.y) > 1.6) continue;
+      const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+      const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      if (Math.abs(lx) > v.T.wid / 2 + 0.15 || Math.abs(lz) > v.T.len / 2 + 0.15) continue;
+      this.detonateMine(it, v, false);
+      return true;
+    }
+    return false;
+  }
+
+  /** Explosión de una mina (local: con daño; remote: solo visual). Devuelve true si existía. */
+  detonateMine(it, v = null, remote = false) {
+    this._removeItem(it);
+    const p = it.pos.clone(); p.y += 0.3;
+    this.ctx.bus.emit('explosion', {
+      position: p, radius: MINE.radius, damage: remote ? 0 : MINE.damage, source: it.owner || null, team: it.team,
+      weapon: 'Mina antitanque', size: 'large', replica: remote, atMine: true, vehicleDamage: MINE.vehicle,
+      directVehicle: v ? v.id : null,
+    });
+    if (!remote) this.game.vehicles?.netMine?.(it.pos);
+    return true;
+  }
+
+  /** Réplica de red: detona la mina más cercana a p (si la tenemos). */
+  detonateMineAt(p) {
+    let best = null, bd = 2.25;
+    for (const it of this.items) {
+      if (it.kind !== 'atmine') continue;
+      const d = it.pos.distanceToSquared(p);
+      if (d < bd) { bd = d; best = it; }
+    }
+    if (best) this.detonateMine(best, null, true);
+    else this.ctx.bus.emit('explosion', { position: p.clone().setY(p.y + 0.3), radius: MINE.radius, damage: 0, size: 'large', replica: true, atMine: true });
   }
 
   // ───────────────────────── Objetos desplegables ─────────────────────────
@@ -80,9 +158,9 @@ export class Support {
     mesh.position.copy(pos);
     mesh.rotation.y = Math.random() * Math.PI * 2;
     this.ctx.scene.add(mesh);
-    const it = { kind, pos: pos.clone(), team, until: this.game.matchTime + ITEM_LIFE, mesh, owner };
+    const it = { kind, pos: pos.clone(), team, until: this.game.matchTime + (kind === 'atmine' ? MINE_LIFE : ITEM_LIFE), mesh, owner };
     this.items.push(it);
-    if (this.items.length > 24) { const old = this.items.shift(); old.mesh.removeFromParent(); }
+    if (this.items.length > 40) { const old = this.items.shift(); old.mesh.removeFromParent(); }
     if (!remote) this.ctx.bus.emit('support:item', { kind, position: pos.clone(), team, owner });
     this.ctx.bus.emit('support:placed', { kind, position: pos.clone(), team });
     return it;
@@ -108,6 +186,7 @@ export class Support {
       case 'smoke': ok = this._throwSmoke(); break;
       case 'medkit': ok = !!this.placeItem('med', this._groundPoint(_v), pe.team, pe); break;
       case 'ammo': ok = !!this.placeItem('ammo', this._groundPoint(_v), pe.team, pe); break;
+      case 'atmine': ok = !!this._placeMine(pe); break;
       case 'spot': ok = this._spot(); break;
       default: break;
     }
@@ -201,8 +280,9 @@ export class Support {
       this.reviveProgress = 0; this.reviveTarget = null;
     }
 
-    // Bolsas y cajas
+    // Bolsas, cajas y minas
     if (!this.items.length) return;
+    const veh = this.game.vehicles;
     const auth = !this.ctx.net?.inMatch || this.ctx.net.isHost;
     let healPlayer = false, ammoPlayer = false;
     for (let i = this.items.length - 1; i >= 0; i--) {
@@ -213,6 +293,7 @@ export class Support {
       // Parpadeo los últimos 5 s
       it.mesh.visible = it.until - now > 5 || Math.floor(now * 4) % 2 === 0;
       if (!live) continue;
+      if (it.kind === 'atmine') { if (veh?.list.length) this._checkMine(it, veh); continue; }
       if (pe.alive && pe.team === it.team && pe.position.distanceToSquared(it.pos) < ITEM_RADIUS * ITEM_RADIUS) {
         if (it.kind === 'med') healPlayer = true; else ammoPlayer = true;
       }
