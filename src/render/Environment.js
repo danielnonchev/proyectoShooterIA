@@ -127,7 +127,8 @@ void main() {
 
 const FLARE_SLOT = 11;        // s entre bengalas
 const FLARE_LIFE = 26;
-const FLARE_POOL = 3;
+const FLARE_POOL = 1;          // luces reales: cada PointLight encarece cada píxel iluminado de la escena
+const MAX_FLARES = 3;         // bengalas a la vez (las demás brillan sin iluminar)
 const FLARE_INTENSITY = 6500;
 const FLARE_LIT_R = 75;       // radio (horizontal) en el que la IA ve como de día
 
@@ -271,7 +272,8 @@ export class Environment {
 
   // ───────────────────────── Bengalas
   _clearFlares() {
-    for (const f of this.flares) { f.sprite.removeFromParent(); if (f.light) f.light.intensity = 0; }
+    for (const f of this.flares) f.sprite.removeFromParent();
+    for (const l of this._lights) l.intensity = 0;
     this.flares.length = 0;
     this._slot = -1;
   }
@@ -289,11 +291,8 @@ export class Environment {
     sprite.position.copy(pos);
     sprite.renderOrder = 30;
     this.ctx.scene.add(sprite);
-    // Reutiliza la luz libre (o la de la bengala más vieja).
-    const used = new Set(this.flares.map((x) => x.light));
-    let light = this._lights.find((l) => !used.has(l));
-    if (!light && this.flares.length) { const old = this.flares.shift(); old.sprite.removeFromParent(); light = old.light; }
-    const fl = { pos, sprite, light, age: 0, phase: r() * 10, drift: new THREE.Vector2((r() - 0.5) * 1.2, (r() - 0.5) * 1.2) };
+    if (this.flares.length >= MAX_FLARES) { const old = this.flares.shift(); old.sprite.removeFromParent(); old.sprite.material.dispose(); }
+    const fl = { pos, sprite, age: 0, lit: 0, phase: r() * 10, drift: new THREE.Vector2((r() - 0.5) * 1.2, (r() - 0.5) * 1.2) };
     this.flares.push(fl);
     this.ctx.bus.emit('env:flare', { position: pos.clone() });
   }
@@ -314,7 +313,6 @@ export class Environment {
       f.age += dt;
       if (f.age > FLARE_LIFE || !this.look.night) {
         f.sprite.removeFromParent(); f.sprite.material.dispose();
-        if (f.light) f.light.intensity = 0;
         this.flares.splice(i, 1);
         continue;
       }
@@ -325,10 +323,27 @@ export class Environment {
       const flick = 0.82 + 0.1 * Math.sin(f.age * 23 + f.phase) + 0.08 * Math.sin(f.age * 37.7 + f.phase * 2);
       f.sprite.scale.setScalar(4 + 1.5 * flick);
       f.sprite.material.opacity = life;
-      if (f.light) {
-        f.light.position.copy(f.pos);
-        f.light.intensity = FLARE_INTENSITY * life * flick;
-      }
+      f.lit = life * flick;
+    }
+    this._assignFlareLights();
+  }
+
+  /** Las pocas luces reales van a las bengalas que más iluminan alrededor de la cámara. */
+  _assignFlareLights() {
+    const L = this._lights;
+    if (!L.length) return;
+    const cam = this.ctx.camera.position;
+    const fl = this.flares;
+    for (const f of fl) {
+      const dx = f.pos.x - cam.x, dz = f.pos.z - cam.z, dy = f.pos.y - cam.y;
+      f.score = f.lit / (dx * dx + dz * dz + dy * dy + 400);
+    }
+    const used = new Set();
+    for (const l of L) {
+      let best = null;
+      for (const f of fl) if (!used.has(f) && (!best || f.score > best.score)) best = f;
+      if (best) { used.add(best); l.position.copy(best.pos); l.intensity = FLARE_INTENSITY * best.lit; }
+      else l.intensity = 0;
     }
   }
 
