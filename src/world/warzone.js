@@ -309,6 +309,18 @@ export function placeWarzone(W) {
     stats.hedgehogs += n;
   }
 
+  // ── D Depósito: patio que dejó libre el pórtico grúa → mercancía de época (cajas de madera y bidones) ──
+  let depot = 0;
+  for (const [x, z] of [[-83, -85.5], [-77, -93], [-69.5, -85.5], [-75.5, -76.5], [-84.5, -88.5], [-66.5, -93], [-81.5, -75]]) {
+    if (depot >= 4) break;
+    if (!fits(x, z, 1.3, 1.3, 0, { margin: 0.7, flag: 7, house: 0.4, slope: 0.15 })) continue;
+    if (depot % 2 === 0) P.crateStack(x, z, rand() * 0.6 - 0.3, 3);
+    else P.barrelCluster(x, z, 3, 'grey');
+    claim(x, z, 1.3, 1.3, 0);
+    depot++;
+  }
+  stats.depot = depot;
+
   // ── Humo permanente: casas sin tejado del pueblo y el tanque ──
   const smoke = [];
   if (W.warTank) smoke.push({ x: W.warTank.x, z: W.warTank.z, scale: 1.5 });

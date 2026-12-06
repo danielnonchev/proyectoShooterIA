@@ -6,7 +6,7 @@
 //    mide ~3,6 × 7 m y las carreteras quedan libres con margen).
 //  - Flanqueo por el linde del bosque (rocas grandes y troncos caídos).
 //  - Identidad de cada bandera: A Molino (corral y casa de labor), B Granja (silo, establo, cercados, pajares),
-//    D Depósito (contenedores, pórtico grúa, torre de agua, bidones explosivos), E Puente (búnkeres y nidos).
+//    D Depósito (contenedores, torre de agua, bidones explosivos, pilas de cajas), E Puente (búnkeres y nidos).
 //  - Torres de observación de 8 m en las bases.
 // Determinista: semilla propia (mulberry32) y orden fijo; nunca Math.random (la destrucción se sincroniza por
 // la posición de cada colisionador).
@@ -15,7 +15,7 @@ import {
   ROADS, FLAGS, BASES, TRENCHES, CREEK, FIELD_WALLS, COVER_ROUTES, FLANK_COVER, SILO, WATER_TOWER, OBS_TOWERS,
   BUNKERS, MG_NESTS, CONTAINERS, GANTRY, EXPLOSIVE_BARRELS, makePolyline,
 } from './layout.js';
-import { buildStairTower, buildBunker, buildSilo, buildGantry } from './landmarks.js';
+import { buildStairTower, buildBunker, buildSilo } from './landmarks.js';
 
 const GAP = 13;          // distancia máxima (m) desde un punto de ruta a la cobertura más cercana
 const ROAD_CLEAR = 2.5;  // margen libre a cada lado de caminos y carreteras
@@ -200,12 +200,15 @@ export function buildFrontline(W) {
     placeIf(104, 128, 1.7, () => P.haystack(104, 128));
     placeIf(86, 72, 1.2, () => P.baleStack(86, 72, Math.PI / 2));
   }
-  // D Depósito: contenedores, pórtico grúa, torre de agua y bidones explosivos (reacción en cadena de Destruction)
+  // D Depósito: contenedores, torre de agua y bidones explosivos (reacción en cadena de Destruction)
   for (const [x, z, axis, stack] of CONTAINERS) {
     for (let l = 0; l < stack; l++) P.container(x, z, axis, l);
     occAdd(x, z, 3.4, true);
   }
-  buildGantry(W, GANTRY.x0, GANTRY.x1, GANTRY.z0, GANTRY.z1, GANTRY.h);
+  // (Aquí iba un pórtico grúa de puerto, impropio de la época: se quitó. Sus 4 zapatas gastaban W.rand;
+  // se consume igual para que el resto del atrezo y la vegetación no se muevan. El patio sigue pisado.)
+  for (let i = 0; i < 4; i++) W.rand();
+  W.hf.markFootprint(GANTRY.x0 - 1, GANTRY.z0 - 1, GANTRY.x1 + 1, GANTRY.z1 + 1, 140, 0.4);
   for (const [x, z, n] of EXPLOSIVE_BARRELS) { P.barrelCluster(x, z, n, 'red'); occAdd(x, z, 1.6, true); }
   buildStairTower(W, { x: WATER_TOWER.x, z: WATER_TOWER.z, half: WATER_TOWER.half, platH: WATER_TOWER.platH, kind: 'water', start: 1 });
   occAdd(WATER_TOWER.x, WATER_TOWER.z, WATER_TOWER.half + 0.5, true);
