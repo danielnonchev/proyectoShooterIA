@@ -60,7 +60,7 @@ export default class NetSystem {
     });
     bus.on('support:item', (e) => {
       if (!this.inMatch || !e) return;
-      this._broadcast({ t: 'X', k: e.kind, p: A(e.position), tm: e.team === 'red' ? 1 : 0 }, true);
+      this._broadcast({ t: 'X', k: e.kind, p: A(e.position), tm: e.team === 'red' ? 1 : 0, o: this._netIdOf(e.owner) || undefined }, true);
     });
     bus.on('spot:mark', (e) => {
       if (!this.inMatch || !e || e.fromNet || !e.target) return;
@@ -311,7 +311,7 @@ export default class NetSystem {
     if (!this.inMatch || !e || !this._isLocalAuthority(e.owner)) return;
     const id = this._netIdOf(e.owner);
     const m = e.muzzlePosition || e.origin;
-    this._broadcast({ t: 'f', id, o: A(e.origin), d: [r3(e.direction.x), r3(e.direction.y), r3(e.direction.z)], m: A(m), w: e.weapon, s: e.suppressed ? 1 : 0 }, false);
+    this._broadcast({ t: 'f', id, o: A(e.origin), d: [r3(e.direction.x), r3(e.direction.y), r3(e.direction.z)], m: A(m), w: e.weapon, s: e.suppressed ? 1 : 0, r: e.rocket ? 1 : undefined }, false);
   }
 
   // ── Destrucción: cada pieza destruida viaja por su clave; al empezar se unen los historiales ──
@@ -424,7 +424,7 @@ export default class NetSystem {
       }
       case 'X':
         if (this.isHost) this._broadcast(msg, true, from);
-        this.ctx.systems.game.support.placeItem(msg.k === 'ammo' ? 'ammo' : 'med', V(msg.p), msg.tm ? 'red' : 'blue', null, true);
+        this.ctx.systems.game.support.placeItem(['ammo', 'med', 'atmine'].includes(msg.k) ? msg.k : 'med', V(msg.p), msg.tm ? 'red' : 'blue', msg.o ? this._entity(msg.o) : null, true);
         break;
       case 'M': {
         if (this.isHost) this._broadcast(msg, true, from);
@@ -530,11 +530,14 @@ export default class NetSystem {
     const p = this.puppets.get(m.id);
     if (p) p.kick();
     const o = V(m.o), d = V(m.d).normalize();
-    const muzzle = p && p.s.alive ? p.s.muzzle.clone() : V(m.m || m.o);
+    // En vehículo (ametralladora montada) o sin muñeco, la boca es la que manda el tirador
+    const muzzle = p && p.s.alive && !ent?.inVehicle ? p.s.muzzle.clone() : V(m.m || m.o);
     this.ctx.bus.emit('weapon:fire', {
       weapon: m.w, origin: o, direction: d, owner: ent, team: ent?.team, isPlayer: false, suppressed: !!m.s,
-      muzzlePosition: muzzle, remote: true,
+      muzzlePosition: muzzle, remote: true, rocket: !!m.r,
     });
+    // El cohete ya se replica aparte (mensaje 'Vl'): ni trazadora ni impacto
+    if (m.r) return;
     // Trazadora e impacto visual (sin daño: el daño lo calcula el tirador)
     const { physics } = this.ctx;
     const fx = this.ctx.systems.effects;

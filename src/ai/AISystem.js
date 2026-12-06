@@ -138,6 +138,19 @@ export default class AISystem {
       try { this.nav.onStaticRemoved(e.collider); } catch (err) { console.warn('[ai] nav', err); }
       this.brain.onColliderRemoved(e.id);
     });
+    // Derrumbes (puente, aguja, torre): rehace la rejilla de la zona y pide ruta nueva a quien iba hacia allí o por allí
+    bus.on('world:navChanged', ({ bounds } = {}) => {
+      if (!bounds) return;
+      try { this.nav.refreshArea(bounds); } catch (err) { console.warn('[ai] nav', err); return; }
+      const m = 12;
+      const near = (p) => p.x > bounds.minX - m && p.x < bounds.maxX + m && p.z > bounds.minZ - m && p.z < bounds.maxZ + m;
+      for (const s of this.soldiers) {
+        if (!s.alive || !s.hasGoal || s.pathPending) continue;
+        let hit = near(s.goal) || near(s.position);
+        for (let i = s.pathIdx; !hit && i < s.pathCount; i++) hit = near(s.path[i]);
+        if (hit) { s.pathPending = true; this.requestPath(s); }
+      }
+    });
     bus.on('destructible:destroyed', (e) => { if (e && e.id != null) this.brain.onColliderRemoved(e.id); });
     bus.on('game:matchEnd', () => { this.matchOver = true; });
     // Orden de escuadra: los bots de esa escuadra replanifican ya (sin esperar a que caduque su objetivo)

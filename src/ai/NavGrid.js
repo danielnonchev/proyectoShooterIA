@@ -127,6 +127,26 @@ export class NavGrid {
     this._staticCount = this.ctx.physics.statics ? this.ctx.physics.statics.size : -1;
   }
 
+  /** Re-rasteriza los estáticos de una zona (derrumbes que quitan y añaden colisiones). b = {minX,maxX,minZ,maxZ} */
+  refreshArea(b) {
+    if (!this.built || !b) return;
+    const cell = this.cell, w = this.w, h = this.h;
+    const x0 = Math.max(0, Math.floor((b.minX - INFLATE - this.minX) / cell) - 1);
+    const x1 = Math.min(w - 1, Math.floor((b.maxX + INFLATE - this.minX) / cell) + 1);
+    const z0 = Math.max(0, Math.floor((b.minZ - INFLATE - this.minZ) / cell) - 1);
+    const z1 = Math.min(h - 1, Math.floor((b.maxZ + INFLATE - this.minZ) / cell) + 1);
+    if (x1 < x0 || z1 < z0) return;
+    const f = this.flags;
+    for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) f[iz * w + ix] &= ~STATIC;
+    _box.min.set(this.minX + x0 * cell - 1, -1e5, this.minZ + z0 * cell - 1);
+    _box.max.set(this.minX + (x1 + 1) * cell + 1, 1e5, this.minZ + (z1 + 1) * cell + 1);
+    _list.length = 0;
+    this.ctx.physics.queryBox(_box, _list);
+    for (const c of _list) this._rasterize(c.box, x0, z0, x1, z1);
+    _list.length = 0;
+    this._staticCount = this.ctx.physics.statics ? this.ctx.physics.statics.size : -1;
+  }
+
   // ───────────── Consultas ─────────────
   ix(x) { return Math.floor((x - this.minX) / this.cell); }
   iz(z) { return Math.floor((z - this.minZ) / this.cell); }
