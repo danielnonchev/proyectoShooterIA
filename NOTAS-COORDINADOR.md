@@ -249,3 +249,58 @@ Ballistics acepta `skipCollider` (id de colisionador que la bala ignora).
 - **G2**: en calidad Baja, `WorldSystem` debe llamar a `setAgingEnabled(mats, false)` (ya existe el interruptor en
   `world/materials.js`: `if (aging && AGING.enabled) patchAging(...)`) *antes* de crear los materiales.
 - `support:gadget` debe seguir emitiéndose con `{kind, ok}` para que se vea la animación del gadget.
+
+---
+
+## Ola 2 · J4: IA en vehículos (src/ai/Drivers.js)
+Solo corre donde manda la IA (anfitrión o individual).
+- **Tripulaciones**: cada segundo, por equipo, un bot libre (sin combate inmediato) a ≤55 m de un jeep o tanque propio
+  libre (vida >40 %, sin jugadores dentro ni un jugador del equipo a <18 m) lo coge si su bandera objetivo está a
+  >120 m o hay un blindado enemigo a <160 m. Conductor + su escuadra (Squads) a ≤30 m: artillero primero (vale un
+  compañero cercano sin escuadra) y pasajeros. Corren a su plaza; el conductor espera hasta 7 s a los demás.
+- **Conducción**: rejilla de holgura propia derivada de la NavGrid (distancia al obstáculo, transformada de chaflán;
+  ignora colisionadores de vehículos) y A* sobre celdas de 2 m que exige holgura (jeep 3 m, tanque 4 m, relaja si no
+  hay ruta) y penaliza barro, agua y pendientes (el jeep no sube taludes embarrados). Seguidor con punto adelantado
+  (5 m + 0,75·v), frena antes de las curvas (cambio de rumbo en los próximos 25 m), sonda de obstáculos con esquiva
+  lateral, frena ante aliados delante, marcha atrás y ruta nueva si se atasca, replanifica si se sale >14 m.
+  Decide a 10 Hz y aplica mandos cada frame con la misma física del jugador (`vehicles.botDrive`).
+- **Bajarse**: jeep al llegar a la bandera (radio+6 m) o atascado cerca de ella; tanque se queda a radio+28 m dando
+  apoyo y busca la siguiente bandera cuando la suya es propia y no tiene a quién disparar; todos se bajan con el
+  vehículo ardiendo (<25 % de vida) o tras 6 atascos. Sin conductor: el artillero del tanque pasa a conducir.
+- **Tanque**: el conductor maneja torreta y cañón: blindados enemigos con visión (≤350 m, con adelanto), y si no,
+  grupos de ≥2 soldados (o uno si no hay artillero) a >20 m; error según pericia. Artilleros (jeep y torreta del
+  tanque): ametralladora a lo que ven, en ráfagas, con dispersión según pericia y recalentamiento normal.
+- **Ingenieros**: LC-90 contra blindados enemigos con visión a ≤150 m (se agachan, apuntan 0,8–1,6 s, adelanto y
+  caída; 3 cohetes, 4,4 s entre disparos, uno más cada 45 s); soplete a vehículos propios parados con <75 % a ≤50 m
+  (uno por vehículo, 55 hp/s, chispas); minas AT en asfalto/tierra lejos de su base y de otras minas propias
+  (máx. 2 por bot; la más vieja se retira).
+- Probado (individual, pasos simulados): suben, conducen hasta las banderas y se bajan; los tanques se baten entre
+  sí y con infantería; 3 cohetes de bot = 3 impactos a 66 m; reparación 500→1000 hp; jugador de pasajero en un
+  jeep conducido por bots; HUD con la marcha.
+
+### Ganchos en archivos de otros (mínimos)
+- **src/ai/AISystem.js** (5 líneas): `import { Drivers }`; `this.drivers = new Drivers(this)` en el constructor;
+  `this.drivers.update(dt, now)` tras `_processPaths()`; en el bucle de soldados, tras el de muertos:
+  `if (s.inVehicle) { this.drivers.occupant(s, dt, now); continue; }`; `this.drivers.clear()` al principio de
+  `endMatch()`. No toco `chooseObjective` (la tripulación lo llama para elegir bandera).
+- **src/ai/Brain.js**: `think()` y `tick()` preguntan primero a `this.sys.drivers` (1 línea cada uno);
+  `_canSee(eye, e, s)` ignora el colisionador del vehículo propio y del objetivo (si no, quien va dentro no ve).
+- **src/ui/HudExtras.js**: velocidad del vehículo con la marcha del jeep (`42 km/h · 2.ª` / `MARCHA ATRÁS`).
+- Vehicles.js: API para la IA (`botEnter/botExit/botDrive/botAimTurret/botFireGun/botGunner`); el anfitrión es la
+  autoridad de los vehículos conducidos por bots y manda su estado (`Vs` a 12 Hz, `Vg` del artillero); los
+  clientes los ven como un conductor remoto más (la plaza lleva el id `bN` del bot, ya resuelto por NetSystem).
+- Pendiente de la ola 1, hecho: los colisionadores con `userData.heavy` (puente) ya no se aplastan.
+
+### Rendimiento (calidad Alta, individual, 19 bots, 4 vehículos tripulados, 2 min simulados)
+- Lógica de Drivers: ~0,10 ms/frame de media (exploración 1 Hz, decisiones 10 Hz); más ~0,15 ms/frame de física de
+  los vehículos conducidos (la misma que si los llevara un jugador). Ocupantes ~0,03 ms; ganchos de Brain <0,01 ms.
+- A*: como mucho una búsqueda por frame entre todas las tripulaciones, ~1–2,5 ms (3 000 nodos de 2 m). Rejilla de
+  holgura: 2–5 ms, solo si cambiaron los estáticos y como mucho cada 15 s; coste del terreno por tandas al empezar
+  (3 filas/frame, ~1 ms). Sin reservas de memoria por frame (vectores y listas reutilizados).
+- GPU: nada nuevo que dibujar (las figuras de las plazas ya existían; el soldado se oculta dentro del vehículo).
+
+- Un jugador no puede quitarle el volante a un bot (si el bot conduce, la plaza está ocupada); podría cederla.
+- La salida de las bases es estrecha: a veces el jeep maniobra unos segundos antes de salir.
+- Multijugador real sin probar (solo individual): revisar en clientes el vehículo conducido por bot (12 Hz) y los
+  cohetes y minas de bots ('Vl', 'X').
+- Pasajeros (plazas 3–4) no disparan su arma.

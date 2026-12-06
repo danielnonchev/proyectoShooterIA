@@ -16,6 +16,7 @@ import { AI, NAMES, RANKS, CALLOUTS } from './constants.js';
 import { NavGrid } from './NavGrid.js';
 import { Soldier } from './Soldier.js';
 import { Brain } from './Brain.js';
+import { Drivers } from './Drivers.js';
 import { SoldierRenderer } from './SoldierRenderer.js';
 import { FallbackGrenades } from './Grenades.js';
 import { getClass, REVIVE_WINDOW } from '../game/Classes.js';
@@ -39,6 +40,7 @@ export default class AISystem {
     this.matchOver = false;
     this.nav = new NavGrid(ctx);
     this.brain = new Brain(this);
+    this.drivers = new Drivers(this);
     this.renderer = null;
     this.grenades = null;
     this.teamGrenadeReady = { blue: 0, red: 0 };
@@ -201,6 +203,7 @@ export default class AISystem {
 
   endMatch() {
     const { entities } = this.ctx;
+    this.drivers.clear();
     for (const s of this.soldiers) {
       entities.remove(s);
       s.alive = false;
@@ -249,6 +252,7 @@ export default class AISystem {
     if (cam) cam.getWorldPosition(_cam); else _cam.set(0, 0, 0);
 
     this._processPaths();
+    this.drivers.update(dt, now);
 
     const list = this.soldiers;
     for (let i = 0; i < list.length; i++) {
@@ -258,6 +262,7 @@ export default class AISystem {
       s.lod = s.distToCam < AI.lodNear ? 0 : s.distToCam < AI.lodFar ? 1 : 2;
 
       if (!s.alive) { this._updateDead(s, dt, now); continue; }
+      if (s.inVehicle) { this.drivers.occupant(s, dt, now); continue; }
 
       s.thinkTimer -= dt;
       s.visionTimer -= dt;
