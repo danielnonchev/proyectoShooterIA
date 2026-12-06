@@ -56,7 +56,7 @@ export default class EffectsSystem {
     this.particles = new ParticlePool(ctx, this.atlas, maxOf('maxParticles'));
     this.decals = new DecalSystem(ctx, this.decalAtlas, this.scorchTex, maxOf('maxDecals'), 16);
     this.debris = new DebrisSystem(ctx, this.debrisTex, maxOf('maxDebris'));
-    this.explo = new ExplosionFX(ctx, { fireballs: 6, rings: 6, lights: 3 });
+    this.explo = new ExplosionFX(ctx, { fireballs: 6, rings: 6, lights: (ctx.config.quality === "high" || ctx.config.quality === "ultra") ? 2 : 1 });
     this.emitters = new EmitterManager(this, 48);
     this.destruction = new Destruction(this);
     this.ambient = new Ambient(this);

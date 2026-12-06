@@ -159,7 +159,7 @@ export function patchWorldUV(mat, scale, aging = null) {
         vNormalMapUv = wuv;
       #endif
     }`);
-    if (aging) patchAging(shader, aging);
+    if (aging && AGING.enabled) patchAging(shader, aging);
   };
   mat.customProgramCacheKey = () => 'worlduv' + scale + (aging && AGING.enabled ? aging : '');
   return mat;

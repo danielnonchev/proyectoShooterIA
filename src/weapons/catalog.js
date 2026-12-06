@@ -13,7 +13,7 @@ export const WEAPONS = [
     mag: 30, reserve: 120, chamber: true, speed: 880, falloff: { start: 55, end: 320, min: 0.5 },
     spread: { hip: 0.026, ads: 0.0012, move: 0.0011, shot: 0.0019, max: 0.02, decay: 0.05 },
     recoil: { pitch: 0.0100, yaw: 0.0034, ads: 0.7 },
-    reload: { tac: 2.2, empty: 2.9 }, zoom: 1.35, scope: false, adsTime: 0.16, adsDepth: 0.30,
+    reload: { tac: 2.2, empty: 2.9 }, zoom: 1.35, scope: false, adsTime: 0.16, adsDepth: 0.15,
     hip: [0.12, -0.135, -0.33], flash: 1.0, casing: 1.0, shake: 0.05, tracerEvery: 3,
   },
   {
@@ -22,7 +22,7 @@ export const WEAPONS = [
     mag: 32, reserve: 128, chamber: true, speed: 520, falloff: { start: 25, end: 150, min: 0.45 },
     spread: { hip: 0.022, ads: 0.0016, move: 0.0009, shot: 0.0017, max: 0.018, decay: 0.05 },
     recoil: { pitch: 0.0068, yaw: 0.0030, ads: 0.75 },
-    reload: { tac: 1.9, empty: 2.5 }, zoom: 1.3, scope: false, adsTime: 0.13, adsDepth: 0.28,
+    reload: { tac: 1.9, empty: 2.5 }, zoom: 1.3, scope: false, adsTime: 0.13, adsDepth: 0.15,
     hip: [0.115, -0.13, -0.32], flash: 0.8, casing: 0.8, shake: 0.035, tracerEvery: 4,
   },
   {
@@ -56,7 +56,7 @@ WEAPONS.push({
   mag: 75, reserve: 225, chamber: false, speed: 860, falloff: { start: 50, end: 300, min: 0.5 },
   spread: { hip: 0.034, ads: 0.0019, move: 0.0016, shot: 0.0016, max: 0.024, decay: 0.045 },
   recoil: { pitch: 0.0088, yaw: 0.0042, ads: 0.62 },
-  reload: { tac: 4.1, empty: 4.8 }, zoom: 1.3, scope: false, adsTime: 0.26, adsDepth: 0.31,
+  reload: { tac: 4.1, empty: 4.8 }, zoom: 1.3, scope: false, adsTime: 0.26, adsDepth: 0.15,
   hip: [0.125, -0.14, -0.34], flash: 1.15, casing: 1.0, shake: 0.06, tracerEvery: 2,
 });
 

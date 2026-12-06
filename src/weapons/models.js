@@ -53,6 +53,8 @@ function storeRest(model) {
 }
 
 // ───────────────────────────── AR-7 ─────────────────────────────
+// Fusil de época: cajón fosfatado, culata y guardamanos de nogal, cañón pavonado, cargador curvo de acero y
+// miras de hierro (aro trasero + anillo con punto delantero) alineadas con el eje de la cámara al apuntar.
 export function buildAR7() {
   const M = getMaterials();
   const group = new THREE.Group();
@@ -60,105 +62,72 @@ export function buildAR7() {
   const model = { id: 'ar7', group, parts: {} };
   const b = new PartBuilder();
   const BORE = 0.045;
+  const SY = 0.108;                    // altura de la línea de mira (aro trasero y punto delantero)
+  const RZ = 0.085;                    // z del aro trasero (hacia el tirador)
+  const FZ = -0.665;                   // z del anillo delantero
 
-  // Cajón superior y rail
-  b.side(M.cerakote, [[-0.10, 0.024], [0.20, 0.024], [0.20, 0.079], [-0.085, 0.079], [-0.10, 0.07]], 0.05, 0, 0.004);
-  // Costillas laterales del cajón superior (rompen el costado plano y atrapan luz)
-  b.rbox(M.cerakote, 0.056, 0.008, 0.2, 0.0025, 0, 0.068, -0.035);
-  b.rbox(M.cerakote, 0.054, 0.005, 0.16, 0.002, 0, 0.034, 0.0);
-  // Línea de unión superior/inferior y bisel de la ventana de expulsión
-  b.box(M.anodized, 0.051, 0.003, 0.25, 0, 0.0225, -0.035);
-  b.rbox(M.anodized, 0.004, 0.03, 0.074, 0.0015, 0.025, 0.056, -0.05);
-  picatinny(b, M.anodized, 0.082, -0.095, 0.19);
+  // Cajón superior fresado con tapa abombada
+  b.side(M.cerakote, [[-0.10, 0.022], [0.22, 0.022], [0.22, 0.07], [-0.09, 0.07], [-0.10, 0.062]], 0.05, 0, 0.004);
+  b.rbox(M.cerakote, 0.046, 0.016, 0.32, 0.007, 0, 0.073, -0.06);
+  b.box(M.anodized, 0.051, 0.003, 0.28, 0, 0.0225, -0.06);                    // junta de los cajones
   // Cajón inferior con brocal del cargador
   b.side(M.anodized, [[-0.085, 0.022], [0.165, 0.022], [0.165, 0.008], [0.158, -0.058], [0.06, -0.058],
     [0.052, -0.028], [-0.02, -0.028], [-0.05, -0.016], [-0.085, -0.004]], 0.05, 0, 0.004);
-  // Brocal del cargador acampanado y rebaje lateral
   b.rbox(M.anodized, 0.058, 0.012, 0.11, 0.003, 0, -0.052, -0.108);
   b.rbox(M.recess, 0.052, 0.022, 0.07, 0.004, 0, -0.02, -0.11);
-  // Ventana de expulsión, guardapolvo abierto y deflector
+  // Ventana de expulsión, tapa de guardapolvo y estrías de agarre del cajón
   b.box(M.recess, 0.002, 0.022, 0.062, 0.0251, 0.056, -0.05);
   b.box(M.anodized, 0.012, 0.0015, 0.058, 0.031, 0.044, -0.05, [0, 0, -0.45]);
-  b.box(M.anodized, 0.008, 0.014, 0.014, 0.029, 0.064, -0.006);
-  // Asistente de cierre
-  b.cylZ(M.anodized, 0.0075, 0.0085, 0.03, 0.031, 0.064, 0.066, 12);
-  b.cylZ(M.steel, 0.006, 0.006, 0.004, 0.031, 0.064, 0.083, 12);
-  // Pasadores, retén del cargador, selector y retén del cerrojo
-  for (const [z, y] of [[0.075, 0.012], [-0.15, 0.03]]) {
-    b.cylX(M.steel, 0.0035, 0.052, 0, y, z, 10);
-  }
+  for (let i = 0; i < 6; i++) b.box(M.recess, 0.0012, 0.012, 0.0022, 0.0251, 0.04, 0.03 - i * 0.008 + 0.06);
+  // Pasadores, retén del cargador y seguro
+  for (const [z, y] of [[0.075, 0.012], [-0.15, 0.03]]) b.cylX(M.steel, 0.0035, 0.052, 0, y, z, 10);
   b.cylX(M.steel, 0.0055, 0.006, 0.025, 0.002, -0.058, 12);
-  b.box(M.anodized, 0.004, 0.006, 0.022, -0.026, 0.008, 0.012, [0.3, 0, 0]);
-  b.box(M.anodized, 0.004, 0.016, 0.01, -0.025, 0.006, -0.03);
-  // Guardamonte
+  b.box(M.steel, 0.004, 0.006, 0.022, -0.027, 0.008, 0.012, [0.3, 0, 0]);
+  // Guardamonte y empuñadura de nogal
   b.box(M.anodized, 0.012, 0.004, 0.064, 0, -0.051, -0.025);
   b.box(M.anodized, 0.012, 0.026, 0.006, 0, -0.04, -0.057);
-  // Empuñadura (polímero desierto)
   b.side(M.polymerTan, [[-0.044, -0.024], [0.006, -0.024], [0.0, -0.045], [-0.026, -0.126], [-0.032, -0.134],
     [-0.072, -0.13], [-0.077, -0.12], [-0.052, -0.04]], 0.03, 0, 0.004);
-  // Guardamanos octogonal
-  b.add(new THREE.CylinderGeometry(0.036, 0.036, 0.30, 24, 1), M.cerakote, [0, BORE, -0.35], [-PI / 2, PI / 8, 0], [1.06, 1, 0.94]);
-  // Aros de refuerzo del guardamanos
-  for (const z of [-0.215, -0.49]) b.add(new THREE.TorusGeometry(0.037, 0.0028, 8, 24), M.anodized, [0, BORE, z]);
-  picatinny(b, M.anodized, 0.082, 0.20, 0.49);
-  for (let i = 0; i < 5; i++) {
-    const z = -(0.235 + i * 0.05);
-    // Ranuras tipo M-LOK (oscuras sobre el cerakote)
-    b.rbox(M.recess, 0.003, 0.009, 0.032, 0.0014, 0.0372, BORE, z);
-    b.rbox(M.recess, 0.003, 0.009, 0.032, 0.0014, -0.0372, BORE, z);
-    const ox = 0.0372 * Math.SQRT1_2, oy = 0.0335 * Math.SQRT1_2;
-    b.rbox(M.recess, 0.003, 0.009, 0.032, 0.0014, ox, BORE - oy, z, [0, 0, -PI / 4]);
-    b.rbox(M.recess, 0.003, 0.009, 0.032, 0.0014, -ox, BORE - oy, z, [0, 0, PI / 4]);
-  }
-  b.cylZ(M.anodized, 0.039, 0.039, 0.01, 0, BORE, -0.20, 24);
-  b.cylZ(M.blued, 0.03, 0.036, 0.008, 0, BORE, -0.502, 16);
-  // Tope de mano
-  b.rbox(M.polymer, 0.014, 0.02, 0.03, 0.004, 0, BORE - 0.044, -0.455);
-  // Cañón y bocacha
-  b.cylZ(M.blued, 0.0095, 0.0105, 0.115, 0, BORE, -0.555, 16);
-  b.cylZ(M.blued, 0.0125, 0.0125, 0.06, 0, BORE, -0.64, 16);
+  b.cylX(M.steel, 0.004, 0.034, 0, -0.131, 0.052, 8);                          // tornillo del casquillo de la empuñadura
+  // Culata de nogal con caída, cantonera de goma y anillas
+  b.side(M.polymerTan, [[-0.10, 0.068], [-0.20, 0.066], [-0.36, 0.05], [-0.372, 0.044], [-0.372, -0.072], [-0.352, -0.078],
+    [-0.27, -0.05], [-0.16, -0.034], [-0.10, -0.03]], 0.042, 0, 0.005);
+  b.box(M.rubber, 0.044, 0.15, 0.012, 0, -0.01, 0.378);
+  b.box(M.steel, 0.036, 0.004, 0.02, 0, 0.066, 0.36);                          // talonera superior
+  b.add(new THREE.TorusGeometry(0.008, 0.0018, 6, 12), M.steel, [0, -0.04, 0.3], [0, PI / 2, 0]);
+  b.add(new THREE.TorusGeometry(0.007, 0.0016, 6, 12), M.steel, [0.0, -0.058, -0.2], [0, PI / 2, 0]);
+  // Guardamanos de nogal con cubrellamas ventilado y abrazaderas
+  b.rbox(M.polymerOD, 0.046, 0.066, 0.31, 0.015, 0, 0.034, -0.36);
+  b.rbox(M.anodized, 0.036, 0.007, 0.27, 0.002, 0, 0.0695, -0.355);
+  for (let i = 0; i < 9; i++) b.box(M.recess, 0.02, 0.0012, 0.012, 0, 0.0735, -0.23 - i * 0.027);
+  b.rbox(M.blued, 0.052, 0.072, 0.012, 0.018, 0, 0.034, -0.52);                  // abrazadera delantera
+  b.rbox(M.blued, 0.052, 0.072, 0.01, 0.018, 0, 0.034, -0.215);                 // abrazadera trasera
+  b.cylX(M.steel, 0.004, 0.058, 0, 0.034, -0.52, 8);
+  // Tubo de gas y bloque de gas
+  b.cylZ(M.blued, 0.0075, 0.0075, 0.2, 0, 0.0645, -0.55, 12);
+  b.rbox(M.blued, 0.02, 0.028, 0.034, 0.005, 0, 0.0555, -0.548);
+  // Cañón y apagallamas con ranuras
+  b.cylZ(M.blued, 0.0098, 0.0112, 0.2, 0, BORE, -0.6, 16);
+  b.cylZ(M.blued, 0.0125, 0.0125, 0.045, 0, BORE, -0.705, 16);
   for (let i = 0; i < 3; i++) {
-    const z = -(0.622 + i * 0.016);
-    b.box(M.recess, 0.003, 0.007, 0.008, 0.0118, BORE, z);
-    b.box(M.recess, 0.003, 0.007, 0.008, -0.0118, BORE, z);
-    b.box(M.recess, 0.007, 0.003, 0.008, 0, BORE + 0.0118, z);
+    const z = -(0.69 + i * 0.016);
+    b.box(M.recess, 0.003, 0.007, 0.008, 0.0126, BORE, z);
+    b.box(M.recess, 0.003, 0.007, 0.008, -0.0126, BORE, z);
+    b.box(M.recess, 0.007, 0.003, 0.008, 0, BORE + 0.0126, z);
   }
-  b.cylZ(M.recess, 0.0055, 0.0055, 0.002, 0, BORE, -0.6705, 12);
-  // Tubo del amortiguador y culata
-  b.cylZ(M.anodized, 0.0155, 0.0155, 0.20, 0, 0.05, 0.185, 16);
-  b.cylZ(M.steel, 0.019, 0.019, 0.008, 0, 0.05, 0.092, 12);
-  b.side(M.polymerTan, [[-0.16, 0.072], [-0.335, 0.076], [-0.345, 0.07], [-0.345, -0.045], [-0.315, -0.05],
-    [-0.24, 0.012], [-0.16, 0.026]], 0.042, 0, 0.004);
-  b.rbox(M.polymerTan, 0.036, 0.014, 0.11, 0.005, 0, 0.081, 0.27);
-  b.box(M.rubber, 0.044, 0.124, 0.012, 0, 0.013, 0.351);
-  b.add(new THREE.TorusGeometry(0.008, 0.0018, 6, 12), M.steel, [0, -0.035, 0.31], [0, PI / 2, 0]);
-
-  // Mira holográfica
-  b.box(M.anodized, 0.03, 0.01, 0.1, 0, 0.092, -0.055);
-  b.rbox(M.anodized, 0.042, 0.024, 0.085, 0.004, 0, 0.108, -0.05);
-  b.rbox(M.anodized, 0.044, 0.005, 0.075, 0.002, 0, 0.1575, -0.06);
-  b.rbox(M.anodized, 0.007, 0.042, 0.075, 0.002, 0.0185, 0.138, -0.06);
-  b.rbox(M.anodized, 0.007, 0.042, 0.075, 0.002, -0.0185, 0.138, -0.06);
-  b.box(M.rubber, 0.005, 0.007, 0.009, 0.0225, 0.112, -0.03);
-  b.box(M.rubber, 0.005, 0.007, 0.009, 0.0225, 0.112, -0.045);
-  b.cylX(M.anodized, 0.005, 0.01, -0.024, 0.1, -0.07, 10);
-  b.add(new THREE.PlaneGeometry(0.031, 0.036), M.holoGlass, [0, 0.138, -0.095]);
-  b.add(new THREE.PlaneGeometry(0.031, 0.036), M.holoGlass, [0, 0.138, -0.03]);
-  b.add(new THREE.PlaneGeometry(0.02, 0.02), M.holoReticle, [0, 0.138, -0.094]);
-
-  // Empuñadura vertical delantera (la mano izquierda la agarra de lado y queda a la vista)
-  {
-    const FZ = -0.33, top = BORE - 0.037;
-    b.rbox(M.anodized, 0.03, 0.012, 0.05, 0.003, 0, top - 0.004, FZ);          // abrazadera al rail
-    b.cylY(M.polymer, 0.0165, 0.0175, 0.088, 0, top - 0.052, FZ, 18);         // cuerpo
-    for (let i = 0; i < 3; i++) {                                              // estrías para los dedos
-      b.add(new THREE.TorusGeometry(0.0172, 0.0022, 6, 18), M.polymer, [0, top - 0.03 - i * 0.022, FZ], [Math.PI / 2, 0, 0]);
-    }
-    b.cylY(M.polymer, 0.019, 0.0175, 0.008, 0, top - 0.1, FZ, 18);            // tope inferior
-  }
-
+  b.cylZ(M.recess, 0.0055, 0.0055, 0.002, 0, BORE, -0.7275, 12);
+  // Mira trasera de aro: base, torre y anillo con orejeras
+  b.rbox(M.blued, 0.028, 0.012, 0.045, 0.003, 0, 0.0775, RZ - 0.005);
+  b.box(M.blued, 0.007, 0.02, 0.008, 0, 0.0885, RZ);
+  b.add(new THREE.TorusGeometry(0.0062, 0.0017, 8, 18), M.blued, [0, SY, RZ]);
+  for (const sx of [-1, 1]) b.box(M.blued, 0.0028, 0.02, 0.005, sx * 0.0128, SY - 0.008, RZ - 0.002);
+  // Mira delantera: torre, anillo protector y punto
+  b.rbox(M.blued, 0.014, 0.05, 0.016, 0.003, 0, 0.081, FZ);
+  b.box(M.blued, 0.0036, 0.0036, 0.022, 0, SY - 0.0092, FZ);
+  b.add(new THREE.TorusGeometry(0.0086, 0.0017, 6, 18), M.blued, [0, SY, FZ]);
+  b.box(M.steel, 0.0024, 0.0125, 0.0024, 0, SY - 0.0018, FZ);
+  b.box(M.recess, 0.0036, 0.002, 0.0026, 0, SY + 0.0049, FZ);
   b.build(group);
-  markOptics(group, M);
 
   // Partes móviles
   { // Cerrojo visible por la ventana
@@ -167,10 +136,10 @@ export function buildAR7() {
     p.done();
     model.parts.bolt = p.group;
   }
-  { // Palanca de carga
+  { // Palanca de armado (lateral, sobre su guía)
     const p = makePart(group, 'charge');
-    p.b.box(M.anodized, 0.04, 0.007, 0.012, 0, 0.073, 0.098);
-    p.b.box(M.anodized, 0.012, 0.006, 0.03, 0, 0.073, 0.08);
+    p.b.cylX(M.steel, 0.004, 0.02, 0.036, 0.06, -0.02, 8);
+    p.b.sphere(M.polymerTan, 0.0075, 0.047, 0.06, -0.02, null, 10, 8);
     p.done();
     model.parts.charge = p.group;
   }
@@ -180,13 +149,13 @@ export function buildAR7() {
     p.done();
     model.parts.trigger = p.group;
   }
-  { // Cargador curvo (origen = parte superior)
+  { // Cargador curvo de acero (origen = parte superior)
     const p = makePart(group, 'mag', [0, -0.01, -0.11]);
     const mb = p.b;
-    mb.side(M.polymerTan, [[-0.045, 0.0], [0.042, 0.0], [0.046, -0.06], [0.064, -0.13], [0.078, -0.175],
+    mb.side(M.blued, [[-0.045, 0.0], [0.042, 0.0], [0.046, -0.06], [0.064, -0.13], [0.078, -0.175],
       [-0.008, -0.19], [-0.022, -0.13], [-0.04, -0.06]], 0.022, 0, 0.002);
-    for (let i = 0; i < 4; i++) mb.box(M.polymerTan, 0.0235, 0.004, 0.07, 0, -0.07 - i * 0.025, -(0.01 + i * 0.008), [0.12 + i * 0.03, 0, 0]);
-    mb.rbox(M.polymer, 0.027, 0.011, 0.094, 0.003, 0, -0.186, -0.035, [0.17, 0, 0]);
+    for (let i = 0; i < 4; i++) mb.box(M.anodized, 0.0235, 0.002, 0.07, 0, -0.07 - i * 0.025, -(0.01 + i * 0.008), [0.12 + i * 0.03, 0, 0]);
+    mb.rbox(M.anodized, 0.027, 0.011, 0.094, 0.003, 0, -0.186, -0.035, [0.17, 0, 0]);
     mb.box(M.brass, 0.0095, 0.007, 0.05, 0.003, 0.004, -0.0);
     mb.box(M.steel, 0.022, 0.004, 0.08, 0, -0.001, 0);
     p.done();
@@ -195,16 +164,16 @@ export function buildAR7() {
   storeRest(model);
 
   model.points = {
-    muzzle: V(0, BORE, -0.672),
+    muzzle: V(0, BORE, -0.7275),
     eject: V(0.03, 0.056, -0.05),
     ejectDir: V(1, 0.45, 0.3).normalize(),
-    ads: V(0, 0.138, -0.094),
-    charge: V(0, 0.073, 0.098),
+    ads: V(0, SY, RZ),
+    charge: V(0.047, 0.06, -0.02),
   };
   flashAnchor(model, model.points.muzzle);
   addArms(model,
     { key: 'R_grip', opts: { r: 0.019, index: 'trigger' }, pos: V(0, -0.064, 0.031), y: V(0, 0.948, -0.319), z: V(0.3, 0, 1), elbow: [0.14, -0.24, 0.30] },
-    { key: 'L_fgrip', opts: { r: 0.018, mirror: true }, pos: V(0, BORE - 0.083, -0.33), y: V(0, 1, 0.1), z: V(-0.6, -0.2, 1), elbow: [-0.2, -0.28, -0.04] });
+    { key: 'L_wood_a', opts: { r: 0.03, mirror: true }, pos: V(0, BORE - 0.006, -0.34), y: V(0, 0, -1), z: V(-1, 0.25, 0), elbow: [-0.2, -0.31, -0.02] });
   return model;
 }
 
@@ -218,13 +187,20 @@ export function buildP9() {
   const BORE = 0.028;
 
   // Armazón de polímero
-  b.side(M.polymer, [[-0.04, 0.017], [0.15, 0.017], [0.15, 0.004], [0.07, 0.002], [0.06, -0.006], [0.0, -0.008], [-0.04, 0.0]], 0.025, 0, 0.002);
-  b.repeat(4, (i) => b.box(M.polymer, 0.02, 0.004, 0.004, 0, -0.001, -(0.09 + i * 0.015)));
-  b.box(M.polymer, 0.011, 0.005, 0.064, 0, -0.03, -0.032);
-  b.box(M.polymer, 0.011, 0.028, 0.006, 0, -0.016, -0.063);
+  b.side(M.anodized, [[-0.04, 0.017], [0.15, 0.017], [0.15, 0.004], [0.07, 0.002], [0.06, -0.006], [0.0, -0.008], [-0.04, 0.0]], 0.025, 0, 0.002);
+  b.repeat(4, (i) => b.box(M.anodized, 0.02, 0.004, 0.004, 0, -0.001, -(0.09 + i * 0.015)));
+  b.box(M.anodized, 0.011, 0.005, 0.064, 0, -0.03, -0.032);
+  b.box(M.anodized, 0.011, 0.028, 0.006, 0, -0.016, -0.063);
   // Empuñadura con cola de castor
-  b.side(M.polymer, [[-0.045, 0.004], [0.004, 0.002], [-0.004, -0.03], [-0.022, -0.104], [-0.066, -0.104],
-    [-0.06, -0.04], [-0.058, 0.006], [-0.05, 0.013]], 0.03, 0, 0.004);
+  b.side(M.anodized, [[-0.045, 0.004], [0.004, 0.002], [-0.004, -0.03], [-0.022, -0.104], [-0.066, -0.104],
+    [-0.06, -0.04], [-0.058, 0.006], [-0.05, 0.013]], 0.028, 0, 0.004);
+  // Cachas de nogal con tornillo y base de la empuñadura de acero
+  for (const sx of [-1, 1]) {
+    b.rbox(M.polymerTan, 0.005, 0.088, 0.05, 0.002, sx * 0.0165, -0.05, 0.03, [-0.225, 0, 0]);
+    b.cylX(M.steel, 0.0032, 0.007, sx * 0.0205, -0.04, 0.034, 8);
+  }
+  b.box(M.steel, 0.034, 0.006, 0.05, 0, -0.1065, 0.044, [-0.225, 0, 0]);
+  b.add(new THREE.TorusGeometry(0.0055, 0.0014, 6, 10), M.steel, [0, -0.104, 0.046], [0, PI / 2, 0]);   // anilla de cordón
   b.box(M.steel, 0.004, 0.006, 0.01, 0.0135, 0.008, -0.02);
   b.build(group);
 
@@ -242,12 +218,12 @@ export function buildP9() {
     s.cylZ(M.recess, 0.0045, 0.0045, 0.002, 0, BORE, -0.1551, 12);
     // Miras con tritio
     s.box(M.blued, 0.004, 0.007, 0.006, 0, 0.0515, -0.145);
-    s.sphere(M.tritium, 0.0013, 0, 0.0525, -0.1418, null, 8, 6);
+    s.sphere(M.steel, 0.0014, 0, 0.0525, -0.1418, null, 8, 6);
     s.box(M.blued, 0.024, 0.003, 0.008, 0, 0.0495, 0.026);
     s.box(M.blued, 0.008, 0.009, 0.008, 0.008, 0.0515, 0.026);
     s.box(M.blued, 0.008, 0.009, 0.008, -0.008, 0.0515, 0.026);
-    s.sphere(M.tritium, 0.0012, 0.008, 0.0525, 0.0302, null, 8, 6);
-    s.sphere(M.tritium, 0.0012, -0.008, 0.0525, 0.0302, null, 8, 6);
+    s.sphere(M.steel, 0.0013, 0.008, 0.0525, 0.0302, null, 8, 6);
+    s.sphere(M.steel, 0.0013, -0.008, 0.0525, 0.0302, null, 8, 6);
     p.done();
     model.parts.slide = p.group;
   }
@@ -261,7 +237,7 @@ export function buildP9() {
     const p = makePart(group, 'mag', [0, -0.104, 0.044]);
     p.group.rotation.x = -0.227;
     p.b.box(M.blued, 0.021, 0.1, 0.03, 0, 0.052, 0);
-    p.b.rbox(M.polymer, 0.028, 0.009, 0.047, 0.003, 0, -0.002, 0.0);
+    p.b.rbox(M.polymerTan, 0.028, 0.009, 0.047, 0.003, 0, -0.002, 0.0);
     p.b.box(M.brass, 0.009, 0.006, 0.02, 0, 0.104, -0.002);
     p.done();
     model.parts.mag = p.group;
@@ -294,50 +270,30 @@ export function buildHalcon() {
   // Cajón y rail
   b.cylZ(M.blued, 0.0175, 0.0175, 0.24, 0, BORE, 0, 20);
   b.box(M.blued, 0.021, 0.007, 0.22, 0, 0.061, 0);
-  b.repeat(20, (i) => b.box(M.blued, 0.021, 0.0042, 0.0052, 0, 0.0665, -0.1 + i * 0.0101));
   b.box(M.recess, 0.002, 0.016, 0.06, 0.0172, 0.046, -0.03);
   b.box(M.recess, 0.002, 0.008, 0.03, 0.0172, 0.04, 0.1);
-  // Chasis
-  b.side(M.polymerOD, [[-0.13, 0.03], [0.12, 0.03], [0.12, 0.005], [0.135, -0.002], [0.135, -0.03], [0.065, -0.03],
-    [0.06, -0.012], [-0.06, -0.012], [-0.13, 0.0]], 0.05, 0, 0.003);
-  // Guardamanos
-  b.add(new THREE.CylinderGeometry(0.032, 0.032, 0.32, 8, 1), M.polymerOD, [0, 0.038, -0.28], [-PI / 2, PI / 8, 0]);
-  for (let i = 0; i < 4; i++) {
-    const z = -(0.17 + i * 0.07);
-    b.box(M.recess, 0.002, 0.009, 0.045, 0.0298, 0.038, z);
-    b.box(M.recess, 0.002, 0.009, 0.045, -0.0298, 0.038, z);
-  }
-  b.cylZ(M.anodized, 0.033, 0.033, 0.01, 0, 0.038, -0.44, 8);
+  // Caja de nogal: del guardamanos a la cantonera, con empuñadura de pistola y carrillera
+  b.side(M.polymerTan, [[0.0, 0.032], [-0.13, 0.046], [-0.30, 0.054], [-0.40, 0.052], [-0.415, 0.04], [-0.415, -0.075],
+    [-0.39, -0.082], [-0.28, -0.052], [-0.17, -0.036], [-0.06, -0.034], [0.0, -0.034]], 0.042, 0, 0.005);
+  // Guardamanos de nogal con abrazadera y anilla
+  b.rbox(M.polymerOD, 0.046, 0.066, 0.46, 0.016, 0, 0.022, -0.23);
+  b.rbox(M.blued, 0.05, 0.07, 0.012, 0.018, 0, 0.022, -0.455);
+  b.add(new THREE.TorusGeometry(0.007, 0.0016, 6, 12), M.steel, [0, -0.02, -0.455], [0, PI / 2, 0]);
+  b.rbox(M.blued, 0.05, 0.07, 0.01, 0.018, 0, 0.022, 0.0);
   // Cañón pesado con estrías y freno de boca
   b.cylZ(M.blued, 0.0105, 0.0125, 0.36, 0, BORE, -0.6, 18);
   for (const a of [0, PI / 2, PI, PI * 1.5]) {
     b.box(M.recess, 0.0016, 0.0016, 0.2, Math.cos(a) * 0.0112, BORE + Math.sin(a) * 0.0112, -0.58);
   }
-  b.rbox(M.blued, 0.03, 0.026, 0.075, 0.004, 0, BORE, -0.815);
-  for (let i = 0; i < 3; i++) {
-    const z = -(0.792 + i * 0.02);
-    b.box(M.recess, 0.002, 0.016, 0.011, 0.0152, BORE, z);
-    b.box(M.recess, 0.002, 0.016, 0.011, -0.0152, BORE, z);
-  }
+  b.cylZ(M.blued, 0.0138, 0.0138, 0.03, 0, BORE, -0.84, 16);
   b.cylZ(M.recess, 0.006, 0.006, 0.002, 0, BORE, -0.8531, 12);
   // Guardamonte y empuñadura
   b.box(M.polymerOD, 0.012, 0.005, 0.07, 0, -0.045, -0.025);
   b.box(M.polymerOD, 0.012, 0.034, 0.005, 0, -0.028, -0.06);
-  b.side(M.polymer, [[-0.04, -0.008], [0.004, -0.008], [-0.006, -0.04], [-0.02, -0.115], [-0.062, -0.115], [-0.05, -0.04]], 0.03, 0, 0.004);
-  // Culata esqueletizada
-  b.side(M.polymerOD, [[-0.12, 0.045], [-0.40, 0.05], [-0.40, 0.028], [-0.12, 0.02]], 0.035, 0, 0.003);
-  b.side(M.polymerOD, [[-0.385, 0.06], [-0.405, 0.06], [-0.405, -0.075], [-0.385, -0.075]], 0.04, 0, 0.003);
-  b.side(M.polymerOD, [[-0.06, -0.01], [-0.07, -0.03], [-0.39, -0.07], [-0.39, -0.05]], 0.03, 0, 0.003);
-  b.rbox(M.polymer, 0.034, 0.025, 0.11, 0.006, 0, 0.065, 0.29);
+  b.side(M.polymerTan, [[-0.04, -0.008], [0.004, -0.008], [-0.006, -0.04], [-0.02, -0.115], [-0.062, -0.115], [-0.05, -0.04]], 0.03, 0, 0.004);
   b.cylY(M.steel, 0.003, 0.003, 0.02, 0, 0.046, 0.25, 8);
   b.cylY(M.steel, 0.003, 0.003, 0.02, 0, 0.046, 0.33, 8);
-  b.box(M.rubber, 0.042, 0.142, 0.012, 0, -0.008, 0.411);
-  // Bípode plegado
-  b.box(M.anodized, 0.03, 0.014, 0.03, 0, 0.0, -0.40);
-  for (const x of [-0.012, 0.012]) {
-    b.cylBetween(M.blued, 0.0055, [x, 0.0, -0.39], [x, 0.002, -0.2], 8);
-    b.box(M.rubber, 0.012, 0.01, 0.016, x, 0.002, -0.198);
-  }
+  b.box(M.rubber, 0.044, 0.15, 0.012, 0, -0.004, 0.421);
   // Visor ×8
   for (const z of [0.055, -0.065]) {
     b.box(M.anodized, 0.024, 0.022, 0.018, 0, 0.0775, z);
@@ -435,16 +391,16 @@ export function buildLC90() {
   b.box(M.polymer, 0.024, 0.012, 0.05, 0, 0.044, -0.3);
   b.cylY(M.polymer, 0.016, 0.0172, 0.1, 0, -0.005, -0.3, 14);
   b.repeat(5, (i) => b.cylY(M.rubber, 0.0175, 0.0175, 0.004, 0, -0.04 + i * 0.016, -0.3, 14));
-  // Visor réflex en el lado izquierdo
-  const SX = -0.075, SYv = 0.13, SZ = -0.1;
-  b.box(M.anodized, 0.045, 0.012, 0.035, -0.04, 0.112, SZ);
-  b.rbox(M.anodized, 0.006, 0.044, 0.014, 0.002, SX - 0.0225, SYv, SZ);
-  b.rbox(M.anodized, 0.006, 0.044, 0.014, 0.002, SX + 0.0225, SYv, SZ);
-  b.rbox(M.anodized, 0.051, 0.006, 0.016, 0.002, SX, SYv + 0.0215, SZ);
-  b.rbox(M.anodized, 0.051, 0.01, 0.016, 0.002, SX, SYv - 0.022, SZ);
-  b.cylX(M.anodized, 0.005, 0.008, SX - 0.028, SYv - 0.02, SZ, 10);
-  b.add(new THREE.PlaneGeometry(0.04, 0.036), M.holoGlass, [SX, SYv, SZ - 0.004]);
-  b.add(new THREE.PlaneGeometry(0.032, 0.032), M.launcherReticle, [SX, SYv, SZ - 0.003]);
+  // Miras de hierro en el lado izquierdo: aro trasero con orejeras y anillo delantero con punto
+  const SX = -0.075, SYv = 0.13, SZ = -0.1, FZ2 = -0.52;
+  b.box(M.anodized, 0.05, 0.01, 0.03, -0.05, 0.1, SZ);
+  b.box(M.blued, 0.012, 0.03, 0.01, SX, 0.114, SZ);
+  b.add(new THREE.TorusGeometry(0.0085, 0.0035, 8, 18), M.blued, [SX, SYv, SZ]);
+  for (const sx of [-1, 1]) b.box(M.blued, 0.004, 0.034, 0.006, SX + sx * 0.019, SYv - 0.002, SZ - 0.002);
+  b.box(M.anodized, 0.05, 0.01, 0.026, -0.05, 0.1, FZ2);
+  b.box(M.blued, 0.004, 0.026, 0.022, SX, 0.112, FZ2);
+  b.add(new THREE.TorusGeometry(0.0105, 0.002, 6, 18), M.blued, [SX, SYv, FZ2]);
+  b.box(M.steel, 0.0026, 0.0135, 0.0026, SX, SYv - 0.003, FZ2);
   // Asa y anillas
   b.add(new THREE.TorusGeometry(0.008, 0.002, 6, 12), M.steel, [0.0, TY - 0.05, -0.47], [0, PI / 2, 0]);
   b.build(group);
@@ -467,7 +423,7 @@ export function buildLC90() {
   model.points = {
     muzzle: V(0, TY, -0.56),
     rear: V(0, TY, 0.66),
-    ads: V(SX, SYv, SZ - 0.003),
+    ads: V(SX, SYv, SZ),
   };
   flashAnchor(model, model.points.muzzle);
   addArms(model,
