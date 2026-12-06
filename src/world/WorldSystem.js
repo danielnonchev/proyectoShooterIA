@@ -17,10 +17,16 @@ import { reserveFrontline, buildFrontline } from './frontline.js';
 import { createVegetation, updateVegetation } from './vegetation.js';
 import { renderMinimap } from './minimap.js';
 import { Nature } from './nature.js';
+import { placeWarzone, damageTown, addCraters } from './warzone.js';
+import { BridgeCollapse, TowerCollapse } from './collapse.js';
+
+// Columnas de humo permanentes del pueblo por calidad (cada una ≈ 25 partículas vivas)
+const WAR_SMOKE = { low: 1, medium: 2, high: 3, ultra: 3 };
 
 // Lotes pequeños que en calidad baja no proyectan sombra (ver _applyDetailShadows).
 const DETAIL_SHADOW_RE = /^(deco|sandbag|fences|rocks|rubble|barrels|hay|poles|hedgehogs|barriers|cath_(archHead|tymp|rose|pinnacle|shaft|hood))/;
 
+const COVER_CAP = 1300; // tope de puntos de cobertura (decimación uniforme y determinista)
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const _v = new THREE.Vector3();
 const _box = new THREE.Box3();
@@ -90,23 +96,30 @@ export default class WorldSystem {
     for (const w of layout.RUINED_WALLS) W.reserve(w.x, w.z, w.axis === 'x' ? w.len / 2 + 0.5 : 1, w.axis === 'x' ? 1 : w.len / 2 + 0.5);
     reserveFrontline(W);
     W.reserve(layout.BRIDGE.x, (layout.BRIDGE.z0 + layout.BRIDGE.z1) / 2, layout.BRIDGE.w / 2 + 1, (layout.BRIDGE.z1 - layout.BRIDGE.z0) / 2 + 1);
-    for (const b of layout.BUILDINGS) buildBuilding(W, b);
+    const houses = layout.BUILDINGS.map((b) => buildBuilding(W, b));
     this._load('Levantando la catedral…', 0.42);
     await tick();
     buildCathedral(W, C);
     for (const w of layout.RUINED_WALLS) buildRuinedWall(W, w);
     buildWindmill(W, layout.WINDMILL);
     this.windmillHub = W.windmillHub;
-    buildBridge(W, layout.BRIDGE);
+    const bridgeSpan = buildBridge(W, layout.BRIDGE);
 
     this._load('Colocando atrezo…', 0.5);
     await tick();
     buildScenery(W);
     buildFrontline(W);
+    placeWarzone(W);
 
     this._load('Registrando colisiones…', 0.6);
     await tick();
     W.batches.buildAll(W);
+    // Derrumbes raros (puente E, campanario C) y daños previos del pueblo (antes de modelar el terreno: cráteres)
+    W.onCollapse = () => this._buildCover();
+    this.bridgeCollapse = W.bridgeCollapse = new BridgeCollapse(W, bridgeSpan);
+    this.towerCollapse = W.towerCollapse = W.cathedralTower ? new TowerCollapse(W, W.cathedralTower) : null;
+    damageTown(W, houses);
+    addCraters(W);
 
     // ── Terreno (tras marcar huellas en el splat) ──
     this._load('Modelando el terreno…', 0.66);
@@ -142,6 +155,9 @@ export default class WorldSystem {
 
     this._offCfg = bus.on('config:changed', (e) => this._onConfig(e));
     this._offRm = bus.on('physics:staticRemoved', (e) => this._onStaticRemoved(e));
+    this._offDes = bus.on('destructible:destroyed', (e) => this.towerCollapse?.onDestroyed(e?.position));
+    this._smokeIds = [];
+    this._smokeT = 0;
     this._load('Mundo listo', 0.98);
     bus.emit('world:ready', { colliders: physics.statics.size });
   }
@@ -226,7 +242,7 @@ export default class WorldSystem {
     const stepT = trees.length / Math.max(1, keep);
     for (let i = 0; i < keep; i++) out.push(trees[Math.floor(i * stepT)]);
     // Limitar la lista para que la IA la consulte rápido (decimación uniforme y determinista)
-    if (out.length > 1100) { const st = out.length / 1100; const r = []; for (let i = 0; i < 1100; i++) r.push(out[Math.floor(i * st)]); out.length = 0; out.push(...r); }
+    if (out.length > COVER_CAP) { const st = out.length / COVER_CAP; const r = []; for (let i = 0; i < COVER_CAP; i++) r.push(out[Math.floor(i * st)]); out.length = 0; out.push(...r); }
     this._cover = out;
   }
 
@@ -296,5 +312,28 @@ export default class WorldSystem {
     updateVegetation(t, w.strength);
     if (this.windmillHub) this.windmillHub.rotation.z += dt * (0.18 + w.strength * 0.55);
     this.masonry?.update(dt);
+    this.bridgeCollapse?.update(dt);
+    this.towerCollapse?.update(dt);
+    this._updateWarSmoke(dt);
+  }
+
+  /** Mantiene las columnas de humo del pueblo (Effects vacía sus emisores al empezar partida o cambiar calidad). */
+  _updateWarSmoke(dt) {
+    this._smokeT -= dt;
+    if (this._smokeT > 0) return;
+    this._smokeT = 2;
+    const fx = this.ctx.systems?.effects;
+    const spots = this.W?.warSmoke;
+    if (!fx?.ready || !fx.emitters || !spots?.length) return;
+    const n = Math.min(spots.length, WAR_SMOKE[this.ctx.config.quality] ?? 2);
+    const alive = (id) => id && fx.emitters.slots.some((s) => s.active && s.id === id);
+    for (let i = 0; i < spots.length; i++) {
+      const want = i < n;
+      const id = this._smokeIds[i];
+      if (want && !alive(id)) {
+        const s = spots[i];
+        this._smokeIds[i] = fx.emitters.start('smoke', s.x, s.y, s.z, { duration: Infinity, scale: s.scale, rate: 1.1, tone: 0.05, ambient: true });
+      } else if (!want && alive(id)) { fx.emitters.stop(id); this._smokeIds[i] = 0; }
+    }
   }
 }

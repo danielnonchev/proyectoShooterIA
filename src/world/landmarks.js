@@ -1,5 +1,5 @@
 // Estructuras singulares del mapa: escaleras de caracol transitables (campanario, torre de agua y torres de
-// observación), búnkeres del puente, silo de la granja, patio de contenedores y pórtico grúa del depósito.
+// observación), búnkeres del puente, silo de la granja y patio de contenedores del depósito.
 // Todo con cajas alineadas a ejes (los colisionadores son AABB) y determinista (sin Math.random).
 //
 // Escaleras: el jugador sube peldaños de hasta T.stepHeight (0,45 m) sin saltar; aquí la contrahuella es
@@ -270,26 +270,3 @@ export function buildSilo(W, x, z, r = 2.6, h = 12) {
   W.hf.markFootprint(x - r - 1, z - r - 1, x + r + 1, z + r + 1, 255, 0.5);
 }
 
-// ───────────── Pórtico grúa ─────────────
-/** Pórtico de contenedores: patas en (x0|x1, z0|z1), viga a `h` m. Las patas tienen colisión; las vigas no estorban. */
-export function buildGantry(W, x0, x1, z0, z1, h = 11) {
-  const col = 0xc9a227;
-  let g = Infinity;
-  for (const x of [x0, x1]) for (const z of [z0, z1]) g = Math.min(g, W.H(x, z));
-  const yt = g + h;
-  for (const x of [x0, x1]) for (const z of [z0, z1]) {
-    const yb = W.H(x, z) - 0.3;
-    steelBox(W, x, (yb + yt) / 2, z, 0.7, yt - yb, 0.7, col);
-    addBox(W, 'concrete', x, yb + 0.35, z, 1.4, 0.8, 1.4, { tint: 0xb0aca2, destructible: false }); // zapata
-  }
-  // vigas principales (corren en X sobre cada línea de patas) y testeros
-  for (const z of [z0, z1]) steelBox(W, (x0 + x1) / 2, yt + 0.6, z, x1 - x0 + 1.4, 1.2, 0.8, col, false);
-  for (const x of [x0, x1]) steelBox(W, x, yt - 0.4, (z0 + z1) / 2, 0.6, 0.8, z1 - z0, col, false);
-  // carro con cabina y cables
-  const cx = x0 + (x1 - x0) * 0.62, cz = (z0 + z1) / 2;
-  steelBox(W, cx, yt + 1.5, cz, 2.6, 0.9, z1 - z0 + 0.4, 0x8a7a3a, false);
-  steelBox(W, cx + 0.9, yt + 0.2, z0 + 1.0, 1.4, 1.6, 1.6, 0x6a6a62, false);
-  for (const dz of [-0.6, 0.6]) steelBatch(W).add({ x: cx, y: yt - 2.5, z: cz + dz, sx: 0.04, sy: 6, sz: 0.04, color: 0x202020 });
-  steelBox(W, cx, yt - 5.6, cz, 2.4, 0.3, 0.6, 0x8a7a3a, false); // spreader
-  W.hf.markFootprint(x0 - 1, z0 - 1, x1 + 1, z1 + 1, 140, 0.4);
-}

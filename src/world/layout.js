@@ -185,10 +185,11 @@ export const WATER_TOWER = { x: -108, z: -119, half: 3.2, platH: 10 };      // D
 export const OBS_TOWERS = [{ x: -13, z: 160, start: 0 }, { x: 13, z: -160, start: 2 }]; // bases (8 m)
 export const BUNKERS = [{ x: 101, z: -77, facing: 'n' }, { x: 79, z: -101, facing: 's' }]; // E Puente
 export const MG_NESTS = [{ x: 82, z: -76, facing: 'n' }, { x: 100, z: -101, facing: 's' }];
-// D Depósito: contenedores [x, z, eje del largo, alturas apiladas] y pórtico grúa.
+// D Depósito: contenedores [x, z, eje del largo, alturas apiladas] y patio (el pórtico grúa se retiró).
 export const CONTAINERS = [
   [-76, -82, 'x', 2], [-76, -88.5, 'x', 1], [-65, -85, 'z', 1], [-82, -100, 'z', 2], [-74, -97, 'x', 1], [-70, -75, 'x', 1],
 ];
+// Patio del depósito (antes pórtico grúa, retirado): se conservan sus reservas de suelo para no alterar el atrezo.
 export const GANTRY = { x0: -82, x1: -70, z0: -91.5, z1: -79, h: 11 };
 export const EXPLOSIVE_BARRELS = [[-86, -80, 4], [-66, -93, 3], [-79, -85.3, 2]];
 

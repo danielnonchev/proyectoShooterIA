@@ -228,6 +228,7 @@ export function buildGableRoof(W, o) {
     });
     W.colliders.push(id);
     pc.id = id;
+    sg.pc = pc;
     // caballete (teja de cumbrera)
     if (!sg.missing) {
       const [rx, rz] = worldXZ((sg.a + sg.b) / 2, 0);
@@ -598,7 +599,7 @@ export function buildBuilding(W, b) {
     const ridgeX = w >= d;
     const L = ridgeX ? w : d, Wd = ridgeX ? d : w;
     const rh = b.roofH ?? Math.max(1.6, Wd * 0.36);
-    buildGableRoof(W, {
+    info.roof = buildGableRoof(W, {
       cx, cz, along: ridgeX ? 'x' : 'z', L, Wd, yE: yTop + 0.12, yTopWall: yTop, rh, over: 0.5, segLen: 3,
       roofMat: 'roofVC', tint: pick(rand, ROOF_TINTS), gableKey: style, gableTint: tintVar(tint, 0.97), gableT: t,
       walls, broken: roofKind === 'gableBroken' ? 0.9 : ruin > 0.35 ? 0.25 : 0, rand,
@@ -691,10 +692,21 @@ export function buildWindmill(W, m) {
   W.hf.markFootprint(x - r - 1, z - r - 1, x + r + 1, z + r + 1, 255, 0.5);
 }
 
+/** Vida del tramo central del puente (fondo común): ~8 cañonazos de tanque o ~30 granadas bien puestas. */
+export const BRIDGE_HP = 2200;
+
+/**
+ * Puente de hormigón por tramos. Los tramos que vuelan sobre el cauce (más de 1 m sobre el terreno) forman el vano
+ * destructible: comparten un fondo de vida (userData.heavy) que sólo gastan los explosivos; al agotarse se cae el
+ * vano entero (ver collapse.js). Devuelve las referencias que necesita BridgeCollapse.
+ */
 export function buildBridge(W, br) {
   const segN = Math.max(6, Math.round((br.z1 - br.z0) / 3));
   const h0 = W.H(br.x, br.z0 - 3), h1 = W.H(br.x, br.z1 + 3);
   const segL = (br.z1 - br.z0) / segN;
+  const batch = W.styleBatch('concrete');
+  const pool = { hp: BRIDGE_HP, max: BRIDGE_HP, kind: 'bridge' };
+  const span = { br, segL, pool, segs: [] };
   let prev = null;
   for (let i = 0; i < segN; i++) {
     const zc = br.z0 + segL * (i + 0.5), t = (i + 0.5) / segN;
@@ -703,13 +715,20 @@ export function buildBridge(W, br) {
     y = Math.round(y * 5) / 5 + 0.1;
     if (prev !== null) y = Math.min(prev + 0.28, Math.max(prev - 0.28, y));
     prev = y;
-    addBox(W, 'concrete', br.x, y - 0.3, zc, br.w, 0.6, segL + 0.04, { tint: 0xb4b0a4, destructible: false });
-    for (const sx of [-1, 1]) addBox(W, 'concrete', br.x + sx * (br.w / 2 - 0.12), y + 0.45, zc, 0.24, 0.9, segL + 0.04, { tint: 0xa8a49a, health: 120, cover: 'low' });
+    const inSpan = y - W.H(br.x, zc) > 1.0;
+    const seg = { i, zc, y, deck: null, parapets: [], pillars: [] };
+    const deckO = inSpan
+      ? { tint: 0xb4b0a4, destructible: true, health: 1e9, userData: { heavy: pool, bridge: true, onDestroyed: () => W.bridgeCollapse?.trigger() } }
+      : { tint: 0xb4b0a4, destructible: false };
+    seg.deck = { batch, index: addBox(W, 'concrete', br.x, y - 0.3, zc, br.w, 0.6, segL + 0.04, deckO) };
+    for (const sx of [-1, 1]) seg.parapets.push({ batch, index: addBox(W, 'concrete', br.x + sx * (br.w / 2 - 0.12), y + 0.45, zc, 0.24, 0.9, segL + 0.04, { tint: 0xa8a49a, health: 120, cover: 'low' }) });
     if (i % 3 === 1) for (const sx of [-1, 1]) {
       const gy = W.H(br.x + sx * (br.w / 2 - 0.6), zc);
-      if (y - gy > 0.9) addBox(W, 'concrete', br.x + sx * (br.w / 2 - 0.6), (gy + y - 0.5) / 2 - 0.2, zc, 0.7, y - gy - 0.1, 0.7, { tint: 0x9a968c, destructible: false });
+      if (y - gy > 0.9) seg.pillars.push({ batch, index: addBox(W, 'concrete', br.x + sx * (br.w / 2 - 0.6), (gy + y - 0.5) / 2 - 0.2, zc, 0.7, y - gy - 0.1, 0.7, { tint: 0x9a968c, destructible: false }) });
     }
+    if (inSpan) span.segs.push(seg);
   }
+  return span;
 }
 
 export { CELL_HEALTH };
