@@ -24,7 +24,7 @@ function hash(x, y) { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; re
 const PAINT_HEX = '#4a5030';
 const PAINT_LIN = new THREE.Color(PAINT_HEX).convertSRGBToLinear();
 /** Pintura oliva mate: moteado, grano, desconchones y arañazos. Se repite cada ~1,4 m. */
-function paintTexture() {
+export function paintTexture() {
   const N = 256;
   const c = document.createElement('canvas'); c.width = c.height = N;
   const g = c.getContext('2d');
@@ -64,7 +64,7 @@ function paintTexture() {
 }
 
 let _mats = null;
-function jeepMats() {
+export function jeepMats() {
   if (_mats) return _mats;
   const std = (o) => new THREE.MeshStandardMaterial(o);
   _mats = {
@@ -97,7 +97,7 @@ const _eu = new THREE.Euler();
 const _one = new THREE.Vector3(1, 1, 1);
 const _p = new THREE.Vector3();
 
-class Bucket {
+export class Bucket {
   constructor() { this.by = new Map(); }
   add(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     _m.compose(_p.set(x, y, z), _qq.setFromEuler(_eu.set(rx, ry, rz)), _one);
@@ -137,7 +137,8 @@ class Bucket {
       const geo = mergeGeometries(list, false);
       for (const g of list) g.dispose();
       paintMud(geo, mat, opts.mud ?? 1);
-      geo.scale(S, S, S);
+      const k = opts.scale ?? S;
+      geo.scale(k, k, k);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = opts.castShadow !== false;
       mesh.receiveShadow = true;
@@ -232,7 +233,7 @@ function wheelMesh() {
   return m;
 }
 
-function starGeometry(r0, r1) {
+export function starGeometry(r0, r1) {
   const sh = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
     const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? r1 : r0;

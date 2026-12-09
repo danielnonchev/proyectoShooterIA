@@ -4,7 +4,7 @@
 // La palma está en +X (en -X si es la izquierda, espejada), los dedos rodean el objeto pasando por -Z,
 // y la muñeca queda hacia +Z. El índice está en +Y.
 import * as THREE from 'three';
-import { PartBuilder, flipWinding } from './util.js';
+import { PartBuilder, flipWinding, basisQuat } from './util.js';
 import { getMaterials } from './materials.js';
 
 const templates = new Map();
@@ -26,45 +26,47 @@ function capsuleBetween(b, mat, a, c, radius) {
 export function getHandTemplate(key, { r = 0.02, mirror = false, index = 'curl', thumb = 'wrap', wrap = 1 } = {}) {
   if (templates.has(key)) return templates.get(key);
   const M = getMaterials();
+  const S = M.skin;
   const b = new PartBuilder();
   const px = r + 0.013;
 
-  // Palma y dorso
-  b.rbox(M.glove, 0.02, 0.078, 0.084, 0.0095, px - 0.001, -0.002, 0.032);
-  b.sphere(M.glove, 0.05, px + 0.004, -0.002, 0.034, [0.26, 0.86, 0.98], 20, 14); // dorso abombado (antes era una caja)
-  // Guante de cuero de época: sin protecciones ni velcro; solo una costura de cuero oscuro en el dorso
-  b.box(M.gloveLeather, 0.003, 0.07, 0.006, px + 0.0115, -0.002, 0.03);
-  // Puño del guante
-  b.add(new THREE.CylinderGeometry(0.031, 0.028, 0.065, 14), M.glove, [px - 0.002, -0.002, 0.098], [-Math.PI / 2, 0, 0], [0.8, 1, 1]);
-  b.add(new THREE.TorusGeometry(0.029, 0.003, 6, 16), M.gloveLeather, [px - 0.002, -0.002, 0.128], null, [0.8, 1, 1]);
-  // Eminencia tenar
-  b.sphere(M.glove, 0.02, px - 0.002, 0.024, 0.035, [0.75, 1.15, 1.3], 10, 8);
-
-  // Dedos
+  // Palma y dorso abombado
+  b.rbox(S, 0.02, 0.078, 0.084, 0.0095, px - 0.001, -0.002, 0.032);
+  b.sphere(S, 0.05, px + 0.004, -0.002, 0.034, [0.26, 0.86, 0.98], 22, 16);
   const ys = [0.031, 0.011, -0.009, -0.028];
+  // Muñeca (la manga la tapa a partir de la mitad) con el hueso del cúbito marcado
+  b.add(new THREE.CylinderGeometry(0.027, 0.025, 0.085, 16), S, [px - 0.002, -0.002, 0.105], [-Math.PI / 2, 0, 0], [0.82, 1, 1]);
+  b.sphere(S, 0.009, px + 0.014, -0.022, 0.088, null, 8, 6);
+  // Eminencias tenar e hipotenar (la carne de la palma)
+  b.sphere(S, 0.02, px - 0.002, 0.024, 0.035, [0.75, 1.15, 1.3], 12, 10);
+  b.sphere(S, 0.017, px - 0.004, -0.03, 0.04, [0.7, 1.0, 1.4], 10, 8);
+
+  // Dedos: falanges que se estrechan, nudillos marcados y uña en la última
   const ls = [1.0, 1.08, 1.0, 0.8];
-  const rs = [0.0095, 0.0098, 0.0092, 0.0082];
+  const rs = [0.0092, 0.0096, 0.009, 0.0079];
   const base = [0.042, 0.026, 0.021];
+  const nail = (P, prev, rad, out) => {
+    // Uña: lámina abombada sobre el dorso de la última falange, apuntando hacia la yema
+    const dir = new THREE.Vector3(P[0] - prev[0], P[1] - prev[1], P[2] - prev[2]).normalize();
+    const o = new THREE.Vector3(...out).normalize();
+    const q = basisQuat(o, dir);
+    const c = new THREE.Vector3(...P).addScaledVector(dir, -rad * 0.6).addScaledVector(o, rad * 0.78);
+    b.addQ(new THREE.SphereGeometry(rad * 0.82, 10, 6), M.nail, [c.x, c.y, c.z], q, [1, 0.32, 1.15]);
+  };
   for (let f = 0; f < 4; f++) {
     const y = ys[f], rad = rs[f];
     const K = [r + 0.016, y, -0.01];
-    b.sphere(M.glove, rad * 1.18, K[0], K[1], K[2], null, 8, 6);
-    if (f === 0 && index === 'trigger') {
-      const P1 = [r * 0.55, y + 0.012, -r - 0.024];
-      const P2 = [0.0005, y + 0.014, -r - 0.037];
-      const P3 = [-0.002, y + 0.001, -r - 0.041];
-      capsuleBetween(b, M.glove, K, P1, rad);
-      capsuleBetween(b, M.glove, P1, P2, rad * 0.95);
-      capsuleBetween(b, M.gloveLeather, P2, P3, rad * 0.9);
-      continue;
-    }
-    if (f === 0 && index === 'straight') {
-      const P1 = [r + 0.008, y + 0.004, -0.05];
-      const P2 = [r + 0.006, y + 0.005, -0.075];
-      const P3 = [r + 0.004, y + 0.005, -0.095];
-      capsuleBetween(b, M.glove, K, P1, rad);
-      capsuleBetween(b, M.glove, P1, P2, rad * 0.95);
-      capsuleBetween(b, M.glove, P2, P3, rad * 0.9);
+    b.sphere(S, rad * 1.28, K[0], K[1], K[2], [1.05, 1, 1], 10, 8);
+    if (f === 0 && (index === 'trigger' || index === 'straight')) {
+      const P1 = index === 'trigger' ? [r * 0.55, y + 0.012, -r - 0.024] : [r + 0.008, y + 0.004, -0.05];
+      const P2 = index === 'trigger' ? [0.0005, y + 0.014, -r - 0.037] : [r + 0.006, y + 0.005, -0.075];
+      const P3 = index === 'trigger' ? [-0.002, y + 0.001, -r - 0.041] : [r + 0.004, y + 0.005, -0.095];
+      capsuleBetween(b, S, K, P1, rad);
+      b.sphere(S, rad * 1.08, P1[0], P1[1], P1[2], null, 8, 6);
+      capsuleBetween(b, S, P1, P2, rad * 0.93);
+      b.sphere(S, rad * 0.98, P2[0], P2[1], P2[2], null, 8, 6);
+      capsuleBetween(b, S, P2, P3, rad * 0.86);
+      nail(P3, P2, rad * 0.86, index === 'trigger' ? [0, 1, 0.3] : [1, 0, 0]);
       continue;
     }
     const R = r + rad + 0.0006;
@@ -74,15 +76,19 @@ export function getHandTemplate(key, { r = 0.02, mirror = false, index = 'curl',
       const L = base[j] * ls[f] * wrap;
       th -= L / R;
       const P = [Math.cos(th) * R, y - j * 0.0015, Math.sin(th) * R];
-      capsuleBetween(b, M.glove, prev, P, rad * (1 - j * 0.06));
+      const rj = rad * (1 - j * 0.08);
+      capsuleBetween(b, S, prev, P, rj);
+      if (j < 2) b.sphere(S, rj * 1.07, P[0], P[1], P[2], null, 8, 6);            // articulación
+      else nail(P, prev, rj, [Math.cos(th), 0, Math.sin(th)]);
       prev = P;
     }
   }
 
   // Pulgar
   {
-    const rad = 0.0105;
+    const rad = 0.0108;
     const T0 = [px - 0.004, 0.04, 0.03];
+    b.sphere(S, rad * 1.35, T0[0], T0[1], T0[2], null, 10, 8);
     if (thumb === 'wrap') {
       const R = r + rad + 0.001;
       let th = Math.atan2(T0[2], T0[0]);
@@ -91,15 +97,20 @@ export function getHandTemplate(key, { r = 0.02, mirror = false, index = 'curl',
       for (let j = 0; j < 3; j++) {
         th += lens[j] / R;
         const P = [Math.cos(th) * R, 0.046 + j * 0.002, Math.sin(th) * R];
-        capsuleBetween(b, M.glove, prev, P, rad * (1 - j * 0.07));
+        const rj = rad * (1 - j * 0.08);
+        capsuleBetween(b, S, prev, P, rj);
+        if (j < 2) b.sphere(S, rj * 1.06, P[0], P[1], P[2], null, 8, 6);
+        else nail(P, prev, rj, [Math.cos(th), 0.25, Math.sin(th)]);
         prev = P;
       }
     } else {
       // Pulgar estirado a lo largo del objeto (hacia +Y)
       const P1 = [r + 0.006, 0.07, 0.006];
       const P2 = [r + 0.004, 0.095, -0.004];
-      capsuleBetween(b, M.glove, T0, P1, rad);
-      capsuleBetween(b, M.glove, P1, P2, rad * 0.9);
+      capsuleBetween(b, S, T0, P1, rad);
+      b.sphere(S, rad * 1.04, P1[0], P1[1], P1[2], null, 8, 6);
+      capsuleBetween(b, S, P1, P2, rad * 0.9);
+      nail(P2, P1, rad * 0.9, [1, 0, 0]);
     }
   }
 

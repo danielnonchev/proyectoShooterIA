@@ -207,6 +207,7 @@ export default class AISystem {
     for (const s of this.soldiers) {
       entities.remove(s);
       s.alive = false;
+      if (s.ragdollOn) { s.ragdoll.stop(); s.ragdollOn = false; }
     }
     this.soldiers.length = 0;
     this._pathQueue.length = 0;

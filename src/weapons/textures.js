@@ -147,21 +147,21 @@ export function polymer(seed = 11) {
 /** Madera de nogal con veta a lo largo de u: { map, rough }. Colores reales (el material la tiñe). */
 export function wood(seed = 5) {
   return cached('wood' + seed, () => {
-    const size = 256;
+    const size = 512;
     const c = canvas(size), r = canvas(size);
     if (!c) return { map: null, rough: null };
     const rand = mulberry32(seed);
     const n = fbm(rand, size, 3, 3), m = fbm(rand, size, 2, 8);
     const xm = c.getContext('2d'), xr = r.getContext('2d');
     const im = xm.createImageData(size, size), ir = xr.createImageData(size, size);
-    const dark = [66, 48, 36], mid = [88, 64, 46], light = [108, 80, 58];
+    const dark = [48, 31, 20], mid = [86, 57, 36], light = [124, 84, 52];
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const i = y * size + x;
-        const warp = (n[i] - 0.5) * 5 + Math.sin(x / size * 6.283) * 0.5;
-        const ring = Math.sin(y / size * 6.283 * 6 + warp * 2.4);
-        const fine = Math.sin(y / size * 6.283 * 53 + warp * 7 + m[i] * 5) * 0.5 + 0.5;
-        const t = Math.min(1, Math.max(0, 0.5 + ring * 0.14 + (fine - 0.5) * 0.34 + (m[i] - 0.5) * 0.3));
+        const warp = (n[i] - 0.5) * 2.2 + Math.sin(x / size * 6.283) * 0.35;
+        const ring = Math.sin(y / size * 6.283 * 5 + warp * 1.1);
+        const fine = Math.sin(y / size * 6.283 * 61 + warp * 2.5 + m[i] * 2.2) * 0.5 + 0.5;
+        const t = Math.min(1, Math.max(0, 0.5 + ring * 0.2 + (fine - 0.5) * 0.46 + (m[i] - 0.5) * 0.34));
         const a = t < 0.5 ? dark : mid, b = t < 0.5 ? mid : light, k = t < 0.5 ? t * 2 : (t - 0.5) * 2;
         const pore = rand() < 0.02 ? 0.55 : 1;
         for (let ch = 0; ch < 3; ch++) im.data[i * 4 + ch] = (a[ch] + (b[ch] - a[ch]) * k) * pore;
@@ -178,7 +178,7 @@ export function wood(seed = 5) {
       xm.beginPath(); xm.moveTo(x, y); xm.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); xm.stroke();
     }
     const map = finish(c), rough = finish(r, { srgb: false });
-    map.repeat.set(2.2, 2.2); rough.repeat.set(2.2, 2.2);
+    map.repeat.set(1.6, 1.6); rough.repeat.set(1.6, 1.6);
     return { map, rough };
   });
 }
@@ -410,5 +410,50 @@ export function dot() {
     x.fillStyle = g;
     x.fillRect(0, 0, size, size);
     return finish(c, { repeat: false });
+  });
+}
+
+/**
+ * Piel de las manos: { map, normal }. Tono cálido con manchas suaves de rojez, venas apenas marcadas,
+ * algún lunar y poros finos en el mapa de normales.
+ */
+export function skin(seed = 13) {
+  return cached('skin' + seed, () => {
+    const size = 256;
+    const c = canvas(size);
+    if (!c) return { map: null, normal: null };
+    const rand = mulberry32(seed);
+    const n = fbm(rand, size, 4, 4), m = fbm(rand, size, 3, 12);
+    const x = c.getContext('2d');
+    const img = x.createImageData(size, size);
+    for (let i = 0; i < size * size; i++) {
+      const red = (n[i] - 0.5) * 2;                    // zonas más rojizas / más pálidas
+      const v = 0.94 + (m[i] - 0.5) * 0.1;
+      img.data[i * 4] = Math.min(255, (190 + red * 12) * v);
+      img.data[i * 4 + 1] = Math.min(255, (134 - red * 6) * v);
+      img.data[i * 4 + 2] = Math.min(255, (102 - red * 8) * v);
+      img.data[i * 4 + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+    // venas finas azuladas y algún lunar
+    x.lineWidth = 1.2;
+    for (let k = 0; k < 7; k++) {
+      x.strokeStyle = 'rgba(110,120,150,0.08)';
+      x.beginPath();
+      let px = rand() * size, py = rand() * size;
+      x.moveTo(px, py);
+      for (let j = 0; j < 6; j++) { px += (rand() - 0.5) * 30; py += 10 + rand() * 20; x.lineTo(px, py); }
+      x.stroke();
+    }
+    for (let k = 0; k < 10; k++) {
+      x.fillStyle = 'rgba(120,70,45,' + (0.15 + rand() * 0.25) + ')';
+      x.beginPath(); x.arc(rand() * size, rand() * size, 0.6 + rand() * 1.4, 0, Math.PI * 2); x.fill();
+    }
+    const h = new Float32Array(size * size);
+    for (let i = 0; i < h.length; i++) h[i] = m[i] * 0.6 + (rand() < 0.08 ? -0.35 : 0) + rand() * 0.12;
+    const map = finish(c);
+    const normal = heightToNormal(h, size, 0.9);
+    map.repeat.set(3, 3); normal.repeat.set(3, 3);
+    return { map, normal };
   });
 }

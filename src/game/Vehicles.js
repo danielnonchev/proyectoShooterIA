@@ -20,6 +20,8 @@
 import * as THREE from 'three';
 import { smokePuff, flame } from '../effects/recipes.js';
 import { buildJeepModel, JEEP_DIM } from './jeepModel.js';
+import { buildTankModel } from './tankModel.js';
+import { buildFigure } from '../ai/SoldierModel.js';
 
 // Ametralladora montada (plaza del artillero en jeep y tanque)
 const MG = {
@@ -134,24 +136,14 @@ function cyl(parent, r, len, m, x, y, z, axis = 'x', seg = 14) {
   o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o;
 }
 
-function driverFigure(M) {
-  const g = new THREE.Group();
-  box(g, 0.46, 0.55, 0.3, M.uniform, 0, 0.32, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), M.skin); head.position.set(0, 0.72, -0.02); g.add(head);
-  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.oliveDark); helm.position.set(0, 0.76, -0.02); g.add(helm);
-  box(g, 0.1, 0.1, 0.42, M.uniform, -0.18, 0.42, -0.25);
-  box(g, 0.1, 0.1, 0.42, M.uniform, 0.18, 0.42, -0.25);
-  return g;
+/** Conductor / pasajero sentado (soldado completo en pose fija, ver SoldierModel.buildFigure). */
+function driverFigure(team) {
+  return buildFigure(team, 'driver', 0xc68e64);
 }
 
 /** Artillero de pie tras la ametralladora (cuelga del grupo de giro del arma: la sigue al girar). */
-function gunnerFigure(M) {
-  const g = new THREE.Group();
-  box(g, 0.46, 0.62, 0.3, M.uniform, 0, -0.38, 0.62);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), M.skin); head.position.set(0, 0.06, 0.6); g.add(head);
-  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.oliveDark); helm.position.set(0, 0.1, 0.6); g.add(helm);
-  box(g, 0.1, 0.1, 0.46, M.uniform, -0.2, -0.16, 0.38).rotation.x = 0.2;
-  box(g, 0.1, 0.1, 0.46, M.uniform, 0.2, -0.16, 0.38).rotation.x = 0.2;
+function gunnerFigure(team) {
+  const g = buildFigure(team, 'gunner', 0xd9a67e);
   g.visible = false;
   return g;
 }
@@ -192,7 +184,7 @@ function buildJeep(team) {
   // Ocupantes sentados (el artillero cuelga de la ametralladora y la sigue al girar)
   const figs = [];
   for (const i of [0, 2, 3]) {
-    const f = driverFigure(M);
+    const f = driverFigure(team);
     const s = T.seats[i].p;
     if (i === 3) { f.position.set(s[0] - 0.06, 1.03, s[2] - 0.05); f.rotation.y = -0.5; }
     else f.position.set(s[0], 0.97, s[2] + 0.03);
@@ -200,7 +192,7 @@ function buildJeep(team) {
     body.add(f);
     figs[i] = f;
   }
-  figs[1] = gunnerFigure(M);
+  figs[1] = gunnerFigure(team);
   mg.yaw.add(figs[1]);
   const { anchors } = addSeats(T, { body }, M, figs);
   return { root, body, chassis, wheels, turret: null, gun: null, muzzle: null, mg, figs, anchors };
@@ -209,45 +201,16 @@ function buildJeep(team) {
 function buildTank(team) {
   const M = mats();
   const T = VEHICLE_TYPES.tank;
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
-  // Casco
-  box(body, 2.3, 0.75, 5.0, M.olive, 0, 1.05, 0);
-  const glacis = box(body, 2.3, 0.12, 1.2, M.olive, 0, 1.25, -2.65); glacis.rotation.x = -0.55;
-  box(body, 2.3, 0.5, 0.5, M.olive, 0, 0.8, -2.55);
-  box(body, 2.25, 0.3, 1.4, M.oliveDark, 0, 1.55, 1.7);           // cubierta del motor
-  for (let i = 0; i < 5; i++) box(body, 1.9, 0.04, 0.12, M.steel, 0, 1.72, 1.15 + i * 0.25);
-  // Orugas y ruedas de rodaje
-  for (const s of [-1, 1]) {
-    box(body, 0.62, 0.85, 5.5, M.track, s * 1.25, 0.5, 0);
-    box(body, 0.7, 0.1, 5.6, M.olive, s * 1.25, 1.0, 0);            // faldón
-    for (let i = 0; i < 6; i++) cyl(body, 0.33, 0.66, M.steel, s * 1.25, 0.42, -2.1 + i * 0.84, 'x', 12);
-  }
-  const tm = team === 'red' ? M.red : M.blue;
-  for (const s of [-1, 1]) box(body, 0.02, 0.22, 0.9, tm, s * 1.56, 0.92, 0.3);
-  box(body, 0.55, 0.02, 0.55, M.star, 0, 1.73, 1.9);
-  // Torreta
-  const turret = new THREE.Group(); turret.position.set(0, 1.45, -0.2); body.add(turret);
-  box(turret, 1.75, 0.62, 2.0, M.olive, 0, 0.3, 0.05);
-  box(turret, 1.5, 0.5, 0.6, M.olive, 0, 0.28, 1.2);
-  const cup = cyl(turret, 0.36, 0.25, M.oliveDark, -0.45, 0.72, 0.35, 'y', 14); cup.castShadow = true;
-  box(turret, 0.55, 0.06, 0.55, M.steel, -0.45, 0.86, 0.35);
-  box(turret, 0.12, 0.16, 0.45, M.steel, 0.55, 0.7, 0.4);           // periscopio
-  for (const s of [-1, 1]) box(turret, 0.04, 0.14, 1.4, tm, s * 0.885, 0.32, 0.1);
-  const gun = new THREE.Group(); gun.position.set(0, 0.32, -0.95); turret.add(gun);
-  box(gun, 0.62, 0.5, 0.32, M.steel, 0, 0, 0);                      // mantelete
-  cyl(gun, 0.085, 3.0, M.steel, 0, 0, -1.6, 'z', 12);
-  cyl(gun, 0.12, 0.35, M.steel, 0, 0, -3.0, 'z', 12);               // freno de boca
-  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -3.25); gun.add(muzzle);
-  // Ametralladora de la escotilla
-  cyl(turret, 0.035, 0.26, M.steel, T.mg.p[0], 0.98, T.mg.p[2], 'y', 8);
+  const { root, body, turret, gun, muzzle, turretPos } = buildTankModel(team);
+  // Ametralladora de la cúpula (sobre su pivote)
+  cyl(turret, 0.035, 0.2, M.steel, T.mg.p[0], 0.99, T.mg.p[2], 'y', 8);
   const mg = buildMG(M);
   mg.yaw.position.set(...T.mg.p);
   turret.add(mg.yaw);
-  const figs = [null, gunnerFigure(M)];
+  const figs = [null, gunnerFigure(team)];
   mg.yaw.add(figs[1]);
   const { anchors } = addSeats(T, { body, turret }, M, figs);
-  return { root, body, wheels: [], turret, gun, muzzle, mg, figs, anchors, turretPos: turret.position.clone() };
+  return { root, body, wheels: [], turret, gun, muzzle, mg, figs, anchors, turretPos };
 }
 
 function setBurnt(group, on) {

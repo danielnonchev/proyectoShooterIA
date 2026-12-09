@@ -10,7 +10,7 @@
 
 /* Kit: encima del bloque de salud */
 .hx-kit {
-  position: absolute; left: 22px; bottom: 96px; width: 250px; display: flex; flex-direction: column; gap: 5px;
+  position: relative; width: 250px; display: flex; flex-direction: column; gap: 4px;
   font-family: var(--fda-font); font-stretch: condensed; text-shadow: var(--fda-shadow);
 }
 .hx-cls { display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 3px; color: var(--fda-amber); font-weight: 700; }
@@ -67,9 +67,9 @@
 
 /* Vehículo */
 .hx-vehicle {
-  position: absolute; left: 22px; bottom: 22px; width: 280px; padding: 10px 14px 12px;
+  position: absolute; right: 18px; bottom: 18px; width: 280px; padding: 10px 14px 12px;
   font-family: var(--fda-font); font-stretch: condensed; color: var(--fda-fg); text-shadow: var(--fda-shadow);
-  background: linear-gradient(90deg, rgba(10,12,9,.7), rgba(10,12,9,.15)); border-left: 2px solid var(--fda-amber);
+  background: rgba(12,14,11,.66); border: 1px solid rgba(236,232,220,.1); border-right: 2px solid var(--fda-amber);
 }
 .hx-v-name { font-size: 13px; letter-spacing: 4px; color: var(--fda-amber); font-weight: 700; }
 .hx-v-hp { height: 5px; margin: 8px 0; background: rgba(255,255,255,.1); }
@@ -92,7 +92,7 @@
 
 /* Voz */
 .hx-voice {
-  position: absolute; left: 22px; top: 230px; padding: 4px 10px; font-family: var(--fda-font); font-stretch: condensed;
+  position: absolute; left: 18px; top: 268px; padding: 4px 10px; font-family: var(--fda-font); font-stretch: condensed;
   font-size: 12px; letter-spacing: 1.5px; color: var(--fda-fg); background: rgba(10,12,9,.55); border-left: 2px solid #5fd17a;
 }
 .hx-voice b { color: #5fd17a; }
@@ -166,15 +166,6 @@
 .pause-cls.sel { color: var(--fda-amber-2); border-color: var(--fda-amber); background: var(--fda-amber-a); }
 .pause-cls-note { font-size: 12px; color: var(--fda-dim); text-align: center; min-height: 16px; margin-bottom: 6px; font-family: 'Segoe UI', system-ui, sans-serif; }
 
-/* Menú principal: hora y clima */
-.brief-env { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; margin-top: 12px; border-top: 1px solid var(--fda-line); }
-.env-row { display: flex; align-items: center; gap: 10px; }
-.env-label { width: 52px; font-size: 10px; letter-spacing: 2px; color: var(--fda-faint); }
-.env-chips { display: flex; flex: 1; }
-.env-chip { flex: 1; height: 28px; padding: 0 6px; margin-left: -1px; cursor: pointer; white-space: nowrap; font: inherit; font-size: 12px; letter-spacing: .5px; color: var(--fda-text, #ece8dc); background: rgba(255,255,255,.04); border: 1px solid rgba(236,232,220,.16); }
-.env-chip:hover { background: rgba(255,255,255,.1); }
-.env-chip.on { background: var(--fda-amber, #e8a33d); border-color: var(--fda-amber, #e8a33d); color: #17130b; position: relative; z-index: 1; }
-
 /* En vehículo: sin panel de munición; en el jeep tampoco mira */
 .hud.in-vehicle .ammo { display: none; }
 .hud.in-jeep .crosshair { display: none; }
@@ -219,3 +210,9 @@ body.in-tank-sight .hx-vehicle { opacity: .35; }
   background: linear-gradient(90deg, rgba(10,12,9,.55), rgba(10,12,9,.1)); border-left: 2px solid var(--fda-red);
 }
 .hx-vresp b { color: var(--fda-fg); font-weight: 700; }
+
+/* Herramienta de clase junto a las granadas (panel del arma) */
+.g-row .hx-gadget { border: 1px solid rgba(236,232,220,.1); background: rgba(12,14,11,.62); color: var(--fda-dim); font-size: 13px; letter-spacing: .5px; gap: 6px; }
+.g-row .hx-gadget.ready { color: var(--fda-fg); border-color: rgba(236,232,220,.1); }
+.hx-g-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud.in-vehicle .hud-br { display: none; }

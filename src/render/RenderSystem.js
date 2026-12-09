@@ -386,7 +386,9 @@ export default class RenderSystem {
     if (vis) density = Math.max(density, 2.6 / vis);
     this.shared.fogDensity = density;
     if (scene.fog && scene.fog.isFogExp2) scene.fog.density = density;
-    this.shared.heightFogDensity = 0.0032 * (this.look?.heightFogMul || 1);
+    // Bruma baja: con cielo despejado el aire es más limpio de cerca (la lejanía la sigue tapando FogExp2).
+    const clear = !this.look || this.look.weather === 'clear';
+    this.shared.heightFogDensity = (clear ? 0.0017 : 0.0032) * (this.look?.heightFogMul || 1);
 
     // Sombras. En baja: filtro PCF simple (4 muestras en vez de 16) y mapa actualizado cada N frames.
     const sun = this.sun;

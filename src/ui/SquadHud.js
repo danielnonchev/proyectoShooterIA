@@ -85,7 +85,8 @@ export class SquadHud {
         const cls = m.isPlayer ? (this.ctx.systems.game.playerClass || 'assault') : (m.cls || 'assault');
         if (cls !== r.cls) { r.cls = cls; r.ico.innerHTML = CLASSES[cls]?.icon || ''; }
         const lead = sq.leader === m;
-        const label = `${lead ? '★ ' : ''}${m.isPlayer ? (m.name && m.name !== 'Tú' ? m.name : 'TÚ') : (m.name || 'Soldado')}`;
+        const who = m.isPlayer ? (m.name && m.name !== 'Tú' ? m.name : 'Tú') : (m.name || 'Soldado');
+        const label = `${lead ? '★ ' : ''}${who} · ${m.alive ? (CLASSES[cls]?.name || '') : 'caído'}`;
         if (r.nm.textContent !== label) r.nm.textContent = label;
         if (r.alive !== !!m.alive) { r.alive = !!m.alive; toggle(r.row, 'dead', !m.alive); }
         const hv = m.alive && m.maxHealth ? Math.max(0, Math.min(1, m.health / m.maxHealth)) : 0;

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { AI } from './constants.js';
 import { SoldierRig } from './SoldierModel.js';
+import { Ragdoll } from './Ragdoll.js';
 import { botClassFor } from '../game/Classes.js';
 
 const PATH_CAP = 40;
@@ -52,7 +53,10 @@ export class Soldier {
       pitch: 0, reload: -1, flinch: 0, flinchSide: 1, headYaw: 0, twist: 0, lean: 0, kick: 0,
       deathT: -1, crumple: 0, fallAngle: 0, fallOmega: 0, fallTarget: Math.PI / 2, fallRest: false,
       fallAxis: new THREE.Vector3(1, 0, 0),
+      kneel: 0, breath: Math.random() * 6.28, throwT: -1,
     };
+    this.ragdoll = null;      // Ragdoll.js (se crea la primera vez que muere cerca de la cámara)
+    this.ragdollOn = false;
 
     // ── Navegación ──
     this.path = [];
@@ -348,6 +352,11 @@ export class Soldier {
     a.kick = Math.max(0, a.kick - dt * 12);
     a.twist *= Math.max(0, 1 - dt * 5);
     a.reload = this.reloadT;
+    a.breath += dt * 1.7;
+    // agachado y quieto: rodilla en tierra
+    const wantKneel = this.wantCrouch && hs < 0.35 ? 1 : 0;
+    a.kneel += (wantKneel - a.kneel) * Math.min(1, dt * 4);
+    if (a.throwT >= 0) { a.throwT += dt / 0.8; if (a.throwT >= 1) a.throwT = -1; }
     // la mirada vuelve suavemente
     a.headYaw += (this.headYawWanted - a.headYaw) * Math.min(1, dt * 3);
   }
@@ -356,6 +365,14 @@ export class Soldier {
   updateDeath(dt) {
     const a = this.anim;
     a.deathT += dt;
+    if (this.ragdollOn) {
+      const rd = this.ragdoll;
+      rd.step(dt, this.sys.ctx.physics);
+      a.crumple = 1;
+      rd.getRestPosition(this.position);
+      if (rd.asleep) { a.fallRest = true; a.fallOmega = 0; this.velocity.set(0, 0, 0); } else a.fallRest = false;
+      return;
+    }
     a.crumple = Math.min(1, a.crumple + dt * 2.6);
     if (!a.fallRest) {
       a.fallOmega += 7.5 * Math.sin(Math.max(0.08, a.fallAngle)) * dt;
@@ -405,8 +422,15 @@ export class Soldier {
     const hh = physics.getHeightAt(hx, hz);
     const slope = Number.isFinite(hh) ? Math.atan2(hh - this.position.y, 1.45) : 0;
     a.fallTarget = Math.min(1.95, Math.max(1.05, Math.PI / 2 - slope));
+    // Ragdoll (cerca de la cámara y con hueco libre); si no, caída simple
+    if (this.ragdollOn) { this.ragdoll.stop(); this.ragdollOn = false; }
+    if (!this.inVehicle && (this.distToCam || 0) < 110 && Ragdoll.canStart()) {
+      if (!this.ragdoll) this.ragdoll = new Ragdoll();
+      this.ragdoll.start(this.rig, this.velocity, info, this.yaw);
+      this.ragdollOn = true;
+    }
     this.velocity.set(0, 0, 0);
-    if (explosive) {
+    if (explosive && !this.ragdollOn) {
       const push = Math.min(6, (info.amount || 50) / 18);
       this.velocity.set(wx * push, 0, wz * push);
     }
@@ -421,6 +445,8 @@ export class Soldier {
     this.alive = true;
     this.height = AI.heightStand;
     const a = this.anim;
+    if (this.ragdollOn) { this.ragdoll.stop(); this.ragdollOn = false; }
+    a.kneel = 0; a.throwT = -1;
     a.deathT = -1; a.crumple = 0; a.fallAngle = 0; a.fallOmega = 0; a.fallRest = false;
     a.crouch = 0; a.aim = 0; a.reload = -1; a.flinch = 0; a.kick = 0; a.twist = 0; a.speed = 0; a.run = 0;
     this.state = 'objective';
@@ -454,6 +480,7 @@ export class Soldier {
 
   /** Recalcula la pose (huesos) y refresca la cabeza/boca del cañón para hitbox y disparos. */
   pose() {
+    if (this.ragdollOn) { this.ragdoll.writeRig(this.rig); return; }
     this.rig.pose(this.position, this.yaw, this.anim);
     this.rig.getHeadCenter(this.headCenter);
     this.rig.getMuzzle(this.muzzle);

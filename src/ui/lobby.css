@@ -195,7 +195,9 @@
 .lb-code { font-family: var(--fda-mono); font-size: 30px; letter-spacing: 8px; color: var(--fda-amber-2, #f3c27a); padding: 2px 12px; border: 1px dashed rgba(232,163,61,.45); background: rgba(232,163,61,.06); }
 .lb-copy { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; cursor: pointer; background: rgba(255,255,255,.04); border: 1px solid var(--fda-line); font-size: 12px; letter-spacing: 2px; }
 .lb-copy:hover { border-color: var(--fda-amber); color: var(--fda-amber); }
-.lb-room-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); gap: 18px; }
+/* La fila del grid se limita al alto disponible: si no, la columna lateral (ajustes del anfitrión + chat)
+   crecía por debajo y el chat tapaba el pie con INICIAR PARTIDA. */
+.lb-room-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 18px; }
 .lb-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
 .lb-team { --tc: var(--fda-blue); display: flex; flex-direction: column; min-height: 0; background: rgba(10,12,9,.62); border: 1px solid var(--fda-line); border-top: 3px solid var(--tc); }
 .lb-team.red { --tc: var(--fda-red); }
@@ -220,13 +222,14 @@
 .lb-p-kick { width: 24px; height: 24px; padding: 5px; background: none; border: 1px solid transparent; color: var(--fda-faint); cursor: pointer; }
 .lb-p-kick:hover { color: var(--fda-red); border-color: rgba(255,74,74,.4); }
 .lb-p.slot .lb-p-name { color: rgba(236,232,220,.22); font-size: 14px; letter-spacing: 1px; }
-.lb-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-.lb-side-card { padding: 16px 18px; }
+.lb-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; }
+/* Los ajustes se desplazan por dentro cuando falta alto; el chat conserva su espacio mínimo. */
+.lb-side-card { padding: 16px 18px; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .lb-settings { display: flex; flex-direction: column; gap: 4px; }
 .lb-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; font-size: 15px; }
 .lb-set > span { color: var(--fda-dim); }
 .lb-set.col { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 6px; }
-.lb-chat { flex: 1; min-height: 160px; display: flex; flex-direction: column; padding: 16px 18px; }
+.lb-chat { flex: 1 0 160px; min-height: 160px; display: flex; flex-direction: column; padding: 16px 18px; }
 .lb-chat-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-family: 'Segoe UI', system-ui, sans-serif; font-stretch: normal; font-size: 14px; }
 .lb-msg { line-height: 1.35; word-break: break-word; }
 .lb-msg-t { color: var(--fda-faint); font-size: 11px; margin-right: 8px; font-family: var(--fda-mono); }
@@ -234,7 +237,7 @@
 .lb-msg b.blue { color: var(--fda-blue); }
 .lb-msg b.red { color: var(--fda-red); }
 .lb-msg.sys { color: var(--fda-faint); font-style: italic; font-size: 13px; }
-.lb-room-foot { display: flex; align-items: center; gap: 14px; }
+.lb-room-foot { position: relative; z-index: 2; flex-shrink: 0; display: flex; align-items: center; gap: 14px; }
 .lb-link { display: flex; align-items: center; gap: 10px; font-size: 11px; letter-spacing: 2px; color: var(--fda-dim); }
 .lb-ping { font-family: var(--fda-mono); color: var(--fda-faint); }
 .lb-ready-info { font-size: 12px; letter-spacing: 2px; color: var(--fda-dim); }
@@ -263,7 +266,9 @@
   .lb-toolbar .lb-spacer { display: none; }
 }
 @media (max-width: 1100px) {
-  .lb-room-grid { overflow-y: auto; align-content: start; padding-right: 4px; }
+  .lb-room-grid { overflow-y: auto; align-content: start; padding-right: 4px; grid-template-rows: none; }
+  .lb-room-grid .lb-side { overflow: visible; }
+  .lb-room-grid .lb-side-card { overflow: visible; }
   .lb-room-grid .lb-chat { min-height: 260px; }
 }
 .lb-seg { white-space: nowrap; padding: 0 8px; }

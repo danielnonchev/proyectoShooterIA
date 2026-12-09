@@ -1,33 +1,7 @@
 // Menú principal, opciones, controles, pausa y pantalla de fin de partida.
-import { h, svg, setText, escapeHtml, fmtTime } from './dom.js';
+import { h, setText, escapeHtml, fmtTime } from './dom.js';
 import { getClass, CLASSES, CLASS_LIST } from '../game/Classes.js';
 import { ICONS } from './icons.js';
-import { loadEnv, saveEnv } from '../render/Environment.js';
-import { loadMode, saveMode } from '../game/Conquest.js';
-
-const MODE_INFO = {
-  conquista: { title: 'CONQUISTA', sub: 'Conquista · Partida rápida',
-    text: 'Dos fuerzas se disputan el valle. Captura y mantén los puntos de control para desgastar los refuerzos enemigos. El primer bando que se quede sin tickets pierde.' },
-  avance: { title: 'AVANCE', sub: 'Avance · Ataque por sectores',
-    text: 'Tu bando ataca valle arriba, sector a sector. Toma todas las banderas del sector para abrir el siguiente y ganar refuerzos. El defensor no se queda sin hombres: si tus tickets se agotan antes del último sector, la ofensiva fracasa.' },
-};
-
-const ENV_TIME = [['day', 'Día'], ['dusk', 'Atardecer'], ['night', 'Noche'], ['random', 'Azar']];
-const ENV_WEATHER = [['clear', 'Despejado'], ['rain', 'Lluvia'], ['fog', 'Niebla'], ['random', 'Azar']];
-
-/** Selector de hora y clima de la partida individual (se guarda en localStorage). */
-function envPicker() {
-  const env = loadEnv();
-  const row = (label, opts, key) => {
-    const bs = opts.map(([v, name]) => {
-      const b = h(`button.env-chip.interactive${env[key] === v ? '.on' : ''}`, { type: 'button' }, name);
-      b.addEventListener('click', () => { env[key] = v; saveEnv(env); bs.forEach((x) => x.classList.toggle('on', x === b)); });
-      return b;
-    });
-    return h('div.env-row', h('span.env-label', label), h('div.env-chips', ...bs));
-  };
-  return h('div.brief-env', row('HORA', ENV_TIME, 'time'), row('CLIMA', ENV_WEATHER, 'weather'));
-}
 
 const QUALITIES = [['low', 'Baja'], ['medium', 'Media'], ['high', 'Alta'], ['ultra', 'Ultra']];
 const FPS_LIMITS = [[30, '30'], [60, '60'], [120, '120'], [0, 'Sin límite']];
@@ -165,71 +139,8 @@ export class ControlsPanel {
   get isOpen() { return !this.el.classList.contains('is-hidden'); }
 }
 
-// ---------------------------------------------------------------------- Menú principal
-export class MainMenu {
-  constructor(ctx, ui) {
-    this.ctx = ctx;
-    this.ui = ui;
-    const { teams } = ctx.config;
-    this.nav = h('nav.menu-nav',
-      this.deployBtn = button('DESPLEGAR', { primary: true, sub: MODE_INFO[loadMode()].sub, onClick: () => this.ui.startMatch() }),
-      button('MULTIJUGADOR', { sub: 'Salas en línea · Juega con amigos', onClick: () => this.ui.openLobby() }),
-      button('OPCIONES', { onClick: () => this.ui.openOptions(this.el) }),
-      button('CONTROLES', { onClick: () => this.ui.openControls(this.el) }));
-
-    this.briefFlags = h('div.brief-flags');
-    this.briefInfo = h('div.brief-info');
-    this.el = h('div.screen.main-menu.is-hidden',
-      h('div.mm-shade'),
-      h('div.mm-left',
-        h('div.logo', svg(ICONS.emblem, 'logo-emblem'),
-          h('div.logo-text', h('div.logo-title', h('span', 'FRENTE'), h('span', 'DE ACERO')), h('div.logo-sub', 'OPERACIONES TERRESTRES'))),
-        this.nav),
-      h('div.brief',
-        h('div.brief-tag', 'INFORME DE SITUACIÓN'),
-        this.briefTitle = h('div.brief-title'),
-        this.briefText = h('div.brief-text'),
-        this._modePicker(),
-        h('div.brief-vs',
-          h('div.bv.blue', h('span.bv-dot'), teams.blue.name),
-          h('div.bv-x', 'VS'),
-          h('div.bv.red', h('span.bv-dot'), teams.red.name)),
-        this.briefFlags, this.briefInfo, envPicker()),
-      h('div.mm-foot', h('span', 'FRENTE DE ACERO · PROTOTIPO'), h('span.mm-hint', 'Pulsa DESPLEGAR para entrar en combate')));
-  }
-
-  _modePicker() {
-    const cur = loadMode();
-    const bs = Object.keys(MODE_INFO).map((m) => {
-      const b = h(`button.env-chip.interactive${m === cur ? '.on' : ''}`, { type: 'button' }, MODE_INFO[m].title);
-      b.addEventListener('click', () => { saveMode(m); bs.forEach((x) => x.classList.toggle('on', x === b)); this.refresh(); });
-      return b;
-    });
-    return h('div.brief-env.brief-mode', h('div.env-row', h('span.env-label', 'MODO'), h('div.env-chips', ...bs)));
-  }
-
-  refresh() {
-    const mode = loadMode();
-    const info = MODE_INFO[mode];
-    setText(this.briefTitle, info.title);
-    setText(this.briefText, info.text);
-    const sub = this.deployBtn?.querySelector('.btn-sub, small, .sub');
-    if (sub) setText(sub, info.sub);
-    const flags = this.ctx.systems.game?.getFlags?.() || [];
-    this.briefFlags.innerHTML = flags.map((f) => `<div class="bf"><span class="bf-id" data-owner="${f.owner || 'none'}">${escapeHtml(f.id)}</span><span class="bf-name">${escapeHtml(f.name)}</span></div>`).join('');
-    const c = this.ctx.config;
-    this.briefInfo.innerHTML = (mode === 'avance'
-      ? `<div><b>${Math.round(c.ticketsPerTeam * 0.75)}</b><span>tickets del atacante</span></div>`
-      : `<div><b>${c.ticketsPerTeam}</b><span>tickets por bando</span></div>`)
-      + `<div><b>${c.preset.aiPerTeam}</b><span>soldados por bando</span></div>`
-      + `<div><b>${c.respawnTime} s</b><span>reaparición</span></div>`;
-  }
-
-  show(on) {
-    this.el.classList.toggle('is-hidden', !on);
-    if (on) this.refresh();
-  }
-}
+// Menú principal: ver MainMenu.js
+export { MainMenu } from './MainMenu.js';
 
 // ---------------------------------------------------------------------- Pausa
 export class PauseMenu {

@@ -6,3 +6,7 @@ dist/
 .claude_session_backup/
 .claude/settings.local.json
 textoEnCasa.txt
+
+# Copia local de la conversación con Claude (no subir)
+conversacion/
+build-tmp-*/

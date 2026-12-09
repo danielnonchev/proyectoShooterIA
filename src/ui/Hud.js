@@ -8,8 +8,8 @@ import { HudExtras } from './HudExtras.js';
 import { SquadHud } from './SquadHud.js';
 import { FullMap } from './FullMap.js';
 
-const PX_PER_DEG = 3.2;
-const COMPASS_W = 520;
+const PX_PER_DEG = 1.6;
+const COMPASS_W = 210;
 const CARDINALS = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SO', 270: 'O', 315: 'NO' };
 
 const _v = new THREE.Vector3();
@@ -44,15 +44,21 @@ export class Hud {
     this._buildConquest();
     this._buildCapture();
     this.minimap = new Minimap(ctx, mapData);
-    const tl = h('div.hud-tl', this.minimap.el);
+    const tl = h('div.hud-tl', this.compass, this.minimap.el);
     this.el.appendChild(tl);
+    // Abajo a la izquierda: kit (clase, racha) y escuadra
+    this.bl = h('div.hud-bl');
+    this.el.appendChild(this.bl);
     this.squadHud = new SquadHud(ctx, this);
-    this.squadHud.mount(tl, this.el);
+    this.squadHud.mount(this.bl, this.el);
     this.fullMap = new FullMap(ctx, mapData);
     this.fullMap.mount(this.el);
     this._buildKillfeed();
     this._buildHealth();
     this._buildAmmo();
+    // Abajo a la derecha: arma, granadas y herramienta, y vida
+    this.br = h('div.hud-br', this.ammoEl, this.gRow, this.health);
+    this.el.appendChild(this.br);
     this._buildCrosshair();
     this._buildDamage();
     this._buildMarkers();
@@ -130,9 +136,9 @@ export class Hud {
     this.capFillBlue = h('div.cap-fill.blue');
     this.capFillRed = h('div.cap-fill.red');
     this.capture = h('div.capture.is-hidden',
-      h('div.cap-head', this.capName, this.capCount),
+      this.capName,
       h('div.cap-bar', this.capFillRed, this.capFillBlue, h('div.cap-mid')),
-      this.capState);
+      this.capCount, this.capState);
     this.el.appendChild(this.capture);
   }
 
@@ -146,9 +152,7 @@ export class Hud {
     this.hpFill = h('div.hp-fill');
     this.stanceIcon = h('div.stance', { html: ICONS.stand });
     this.health = h('div.health',
-      h('div.hp-row', h('div.hp-icon', { html: ICONS.health }), this.hpNum, this.stanceIcon),
-      h('div.hp-bar', this.hpFill));
-    this.el.appendChild(this.health);
+      h('div.hp-icon', { html: ICONS.health }), h('div.hp-bar', this.hpFill), this.hpNum, this.stanceIcon);
   }
 
   _buildAmmo() {
@@ -161,13 +165,14 @@ export class Hud {
     this.aHint = h('div.a-hint.is-hidden');
     this.reloadFill = h('div.rl-fill');
     this.reloadEl = h('div.reload.is-hidden', h('div.rl-label', 'RECARGANDO'), h('div.rl-bar', this.reloadFill));
+    this.aPips = h('div.a-pips');
+    this._pipKey = '';
     this.ammoEl = h('div.ammo',
       h('div.w-row', this.wName, this.wMode),
-      h('div.a-row', this.aMag, h('div.a-sep', '/'), this.aRes),
+      h('div.a-row', this.aMag, h('div.a-sep', '/'), this.aRes, this.aPips),
       h('div.a-bar', this.aBar),
-      h('div.g-row', h('div.g-icon', { html: ICONS.grenade }), this.gCount, h('div.g-key', 'G')),
       this.reloadEl, this.aHint);
-    this.el.appendChild(this.ammoEl);
+    this.gRow = h('div.g-row', h('div.g-box', h('span.g-key', 'G'), h('span.g-x', '×'), this.gCount, h('div.g-icon', { html: ICONS.grenade })));
   }
 
   _buildCrosshair() {
@@ -350,6 +355,14 @@ export class Hud {
     setText(this.aRes, a.reserve == null ? '--' : String(a.reserve));
     const ratio = a.magSize > 0 && a.mag != null ? a.mag / a.magSize : 1;
     setStyle(this.aBar, 'transform', `scaleX(${Math.max(0, Math.min(1, ratio)).toFixed(3)})`);
+    // Cargadores cortos: una bala por cartucho; largos: la barra
+    const pips = a.magSize > 0 && a.magSize <= 12 ? a.magSize : 0;
+    const pk = `${pips}:${a.mag}`;
+    if (pk !== this._pipKey) {
+      this._pipKey = pk;
+      this.aPips.innerHTML = pips ? Array.from({ length: pips }, (_, i) => `<i${i < (a.mag || 0) ? ' class="on"' : ''}></i>`).join('') : '';
+      toggle(this.ammoEl, 'has-pips', pips > 0);
+    }
     const low = a.magSize > 0 && ratio <= 0.25;
     toggle(this.ammoEl, 'low', low);
     toggle(this.ammoEl, 'empty', a.mag === 0);
@@ -450,7 +463,8 @@ export class Hud {
     setText(this.scoreTotal, `+${this._scoreTotal}`);
     this.scoreTotal.getAnimations?.().forEach((a) => a.cancel());
     this.scoreTotal.animate([{ transform: 'scale(1.25)', opacity: 1 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220, easing: 'ease-out', fill: 'forwards' });
-    const line = h('div.sc-line', e.text || `+${pts}`);
+    const m = /^(\+\d+)\s+(.*)$/.exec(e.text || '');
+    const line = m ? h('div.sc-line', h('b', m[1]), ` ${m[2]}`) : h('div.sc-line', e.text || `+${pts}`);
     if (/CABEZA|BANDERA/.test(e.text || '')) line.classList.add('hi');
     this.scoreList.prepend(line);
     while (this.scoreList.children.length > 4) this.scoreList.lastChild.remove();
@@ -660,10 +674,11 @@ export class Hud {
       const behind = _v.z > 1;
       let x = (_v.x * 0.5 + 0.5) * W;
       let y = (-_v.y * 0.5 + 0.5) * H;
-      if (behind) { x = W - x; y = H - 40; }
+      if (behind) { x = W - x; y = H; }
       const mx = 34, my = 70;
       x = Math.min(W - mx, Math.max(mx, x));
-      y = Math.min(H - my, Math.max(my, y));
+      // Sin pisar los paneles de abajo (escuadra y arma)
+      y = Math.min(H - Math.max(my, Math.min(290, H * 0.4)), Math.max(my, y));
       const dc = Math.hypot(x - W / 2, y - H / 2);
       let op = dc < 70 ? 0.35 : 1;
       if (scoped || f.locked || (inFlag && inFlag.id === f.id)) op = 0;
@@ -687,10 +702,10 @@ export class Hud {
     const f = player && player.alive ? game?.getFlagAt?.(player.position) : null;
     show(this.capture, !!f);
     if (!f) return;
-    setText(this.capName, `${f.id} · ${f.name.toUpperCase()}`);
     const me = this._myTeam(), en = me === 'blue' ? 'red' : 'blue';
     const b = f.counts?.[me] || 0, r = f.counts?.[en] || 0;
-    setText(this.capCount, r > 0 ? `${b} vs ${r}` : `${b}`);
+    const cnt = `<span class="cc-a">${b} ${b === 1 ? 'aliado' : 'aliados'}</span>${r > 0 ? ` · <span class="cc-e">${r} ${r === 1 ? 'enemigo' : 'enemigos'}</span>` : ''}`;
+    if (cnt !== this._capCnt) { this._capCnt = cnt; this.capCount.innerHTML = cnt; }
     let state;
     if (f.locked) state = f.owner === me ? 'SECTOR ASEGURADO' : 'SECTOR CERRADO · AÚN NO SE PUEDE TOMAR';
     else if (b > 0 && r > 0 && b === r) state = 'EN DISPUTA';
@@ -698,7 +713,10 @@ export class Hud {
     else if (f.capturingTeam === en) state = f.owner === me ? 'PERDIENDO EL CONTROL' : 'EL ENEMIGO DOMINA';
     else if (f.owner === me) state = 'DEFENDIENDO';
     else state = 'PUNTO NEUTRAL';
-    setText(this.capState, state);
+    // Estados cortos van en el título ("CAPTURANDO C · MOLINO"); los de sector, en su propia línea
+    const where = `${f.id} · ${f.name.toUpperCase()}`;
+    setText(this.capName, f.locked ? where : `${state} ${where}`);
+    setText(this.capState, f.locked ? state : '');
     const tone = f.capturingTeam === en || (r > b) ? 'red' : (b > 0 && r > 0 && b === r ? 'amber' : 'blue');
     if (this.capture.dataset.tone !== tone) this.capture.dataset.tone = tone;
     const c = f.control;

@@ -62,6 +62,9 @@ export class HudExtras {
 
     this.el = h('div.hx', this.spots, this.kit, this.prompt, this.bino, this.vehicle, this.vCross, this.voice);
     hud.el.appendChild(this.el);
+    // Distribución tipo HUD de batalla: kit sobre la escuadra (abajo izq.), herramienta junto a las granadas
+    hud.bl?.prepend(this.kit);
+    hud.gRow?.appendChild(this.gadget);
     this._listen();
   }
 

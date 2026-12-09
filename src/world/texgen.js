@@ -278,18 +278,40 @@ export function genAsphalt(S = 512) {
     const u = x / S, v = y / S, i = y * S + x;
     const n = N.fbm(u, v, 4, 4) * 0.5 + 0.5;
     const grain = R();
-    const wo = N.worley(u, v, 5, 1);
-    const crack = 1 - sstep(0.0, 0.025 + 0.02 * (N.perlin(u * 20, v * 20, 20) * 0.5 + 0.5), wo[1] - wo[0]);
-    const crackMask = sstep(0.45, 0.6, N.fbm(u + 0.2, v + 0.4, 3, 3) * 0.5 + 0.5);
-    const c = crack * crackMask;
-    const agg = grain > 0.93 ? 0.12 : 0;
-    const m = 0.2 + n * 0.08 + grain * 0.05 + agg;
-    const patch = sstep(0.6, 0.64, N.fbm(u + 0.7, v + 0.1, 2, 2) * 0.5 + 0.5);
-    let base = lerp(m, m * 0.7, patch);
-    base *= 1 - c * 0.6;
-    w.set(i, base * 1.02, base, base * 0.97);
-    w.h[i] = 0.5 + grain * 0.06 + agg * 0.5 - c * 0.5 + n * 0.08;
-    w.rough[i] = 0.82 + grain * 0.12 - patch * 0.1;
+    // grietas: malla "piel de cocodrilo" (worley fino) donde el firme está cansado + grietas largas (worley grueso)
+    const wj = N.perlin(u * 20, v * 20, 20) * 0.5 + 0.5;
+    // coordenadas deformadas para que las grietas serpenteen (desplazamiento periódico: sigue siendo tileable)
+    const qx = u + N.fbm(u + 0.5, v, 6, 3) * 0.035, qy = v + N.fbm(u, v + 0.5, 6, 3) * 0.035;
+    const wo = N.worley(qx, qy, 3, 1);
+    const crackL = 1 - sstep(0.0, 0.012 + 0.012 * wj, wo[1] - wo[0]);
+    const wf = N.worley(qx + 0.31, qy + 0.17, 13, 1);
+    const crackF = 1 - sstep(0.0, 0.018 + 0.016 * wj, wf[1] - wf[0]);
+    const fatigue = sstep(0.64, 0.74, N.fbm(u + 0.2, v + 0.4, 3, 3) * 0.5 + 0.5) * (0.4 + 0.6 * wj);
+    const c = Math.max(crackL * sstep(0.56, 0.66, N.fbm(u + 0.9, v + 0.6, 2, 3) * 0.5 + 0.5), crackF * fatigue);
+    // grietas selladas con alquitrán (franja negra brillante más ancha que la grieta)
+    const seal = (1 - sstep(0.0, 0.05 + 0.03 * wj, wo[1] - wo[0])) * sstep(0.5, 0.56, N.fbm(u + 0.45, v + 0.85, 2, 2) * 0.5 + 0.5);
+    // árido: piedrecitas claras que asoman por el desgaste
+    const agg = grain > 0.9 ? 0.05 + (grain - 0.9) * 1.4 : 0;
+    const m = 0.24 + n * 0.09 + grain * 0.04 + agg;
+    // parches de reparación (asfalto más nuevo y oscuro, con borde marcado)
+    //   rectángulos en una rejilla 3×5 (alineada con la textura), uno de cada ~4 celdas
+    const pcx = Math.floor(u * 3), pcy = Math.floor(v * 5), fx = u * 3 - pcx, fy = v * 5 - pcy;
+    const ph = Math.abs(Math.sin(pcx * 127.1 + pcy * 311.7) * 43758.5453) % 1;
+    const ph2 = Math.abs(Math.sin(pcx * 269.5 + pcy * 183.3) * 43758.5453) % 1;
+    const ex = 0.08 + ph2 * 0.18, ey = 0.1 + (1 - ph2) * 0.15;
+    const inR = Math.min(fx - ex, 1 - ex - fx, fy - ey, 1 - ey - fy);
+    const patch = ph > 0.84 ? sstep(0.0, 0.006, inR) : 0;
+    const patchEdge = patch * (1 - sstep(0.006, 0.03, inR));
+    // manchas de aceite / goma
+    const oil = sstep(0.62, 0.8, N.fbm(u + 0.13, v + 0.77, 3, 3) * 0.5 + 0.5);
+    let base = lerp(m, 0.21 + n * 0.05 + grain * 0.03, patch);
+    base *= 1 - oil * 0.28;
+    base = lerp(base, 0.07, seal * (1 - patch) * 0.85);
+    base *= 1 - c * 0.7 * (1 - patch);
+    base *= 1 - patchEdge * 0.35;
+    w.set(i, base * 1.03, base * 1.0, base * 0.96);
+    w.h[i] = 0.5 + grain * 0.06 + agg * 0.4 - c * 0.55 * (1 - patch) + n * 0.08 + seal * 0.04 - patchEdge * 0.1;
+    w.rough[i] = 0.86 + grain * 0.1 - patch * 0.12 - seal * 0.35 - oil * 0.15;
   }
   return w.pack(2);
 }

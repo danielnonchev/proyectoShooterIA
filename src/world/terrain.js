@@ -126,7 +126,12 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
         float outside = smoothstep(${(HF_HALF - 22).toFixed(1)}, ${(HF_HALF - 2).toFixed(1)}, max(abs(wp.x), abs(wp.y)));
         forest = max(forest, outside * smoothstep(0.25, 0.6, mac.a + 0.15 * mac.r));
         float slope = 1.0 - normalize(vWNrm).y;
-        float rockW = smoothstep(0.2, 0.34, slope + (mac2.g - 0.5) * 0.12 + smoothstep(55.0, 130.0, vWPos.y) * 0.25);
+        float rockW = smoothstep(0.2, 0.34, slope + (mac2.g - 0.5) * 0.12 + smoothstep(45.0, 115.0, vWPos.y) * 0.3);
+        vec4 det = texture2D(uDetail, suv);
+        // carretera asfaltada: posición lateral con signo (en semianchos); 1.5 = fuera
+        float aU = det.a > 0.995 ? 1.5 : (det.a - 0.50196) * 3.0118;
+        float aAbs = abs(aU);
+        float onAsph = asphalt * step(aAbs, 1.45);
         gLayerCol = vec3(0.0); gLayerNrm = vec3(0.5, 0.5, 0.9);
         // base: hierba con variación a dos escalas
         vec3 g1 = textureGrad(uAlb, vec3(wp * 0.16, 0.0), dx * 0.16, dy * 0.16).rgb;
@@ -140,10 +145,31 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
         tLayer(1.0, max(trodden * 0.85, dirt), wp, 0.19, dx, dy);
         tLayer(2.0, mud, wp, 0.17, dx, dy);
         tLayer(4.0, asphalt, wp, 0.21, dx, dy);
+        // arcén roto: el asfalto se desmorona en grava/tierra en los bordes
+        float edgeN = texture2D(uMacro, wp * 0.21 + vec2(0.13, 0.71)).g;
+        float crumble = onAsph * smoothstep(0.78, 1.0, aAbs + (edgeN - 0.5) * 0.5 + (mac2.r - 0.5) * 0.2);
+        tLayer(1.0, crumble * 0.85, wp, 0.19, dx, dy);
         tLayer(3.0, rockW * (1.0 - asphalt), wp, 0.13, dx, dy);
         vec3 col = gLayerCol;
+        float aRut = 0.0, pothole = 0.0;
+        if (onAsph > 0.01) {
+          // rodadas pulidas y oscuras (dos por carril)
+          float r1 = (aAbs - 0.3) / 0.11, r2 = (aAbs - 0.72) / 0.11;
+          aRut = (exp(-r1 * r1) + exp(-r2 * r2)) * onAsph * (1.0 - crumble);
+          col *= 1.0 - 0.16 * aRut;
+          // línea central blanca, muy gastada y a tramos
+          float lineMask = 1.0 - smoothstep(0.022, 0.04, aAbs);
+          float wear = smoothstep(0.45, 0.65, texture2D(uMacro, wp * 0.09 + vec2(0.61, 0.23)).g) * smoothstep(0.3, 0.6, mac2.b)
+                     * (0.55 + 0.45 * textureGrad(uAlb, vec3(wp * 0.21, 4.0), dx * 0.21, dy * 0.21).g * 3.0);
+          col = mix(col, vec3(0.5, 0.49, 0.45), clamp(lineMask * wear * 0.5 * onAsph, 0.0, 0.6));
+          // baches: hundidos, oscuros, con grava suelta; con lluvia se llenan de agua
+          float pn = texture2D(uMacro, wp * 0.15 + vec2(0.29, 0.83)).b + aRut * 0.06;
+          pothole = onAsph * smoothstep(0.73, 0.76, pn) * (1.0 - lineMask);
+          col = mix(col, col * vec3(0.55, 0.52, 0.48), pothole);
+          gPuddle = max(gPuddle, pothole * smoothstep(0.05, 0.4, uRain));
+          gPuddle = max(gPuddle, aRut * onAsph * uRain * smoothstep(0.62, 0.66, mac2.r) * 0.9);
+        }
         // ── Caminos de tierra: rodadas y charcos; orillas húmedas; suelo mojado con lluvia ──
-        vec4 det = texture2D(uDetail, suv);
         float onRoad = dirt * (1.0 - asphalt) * (1.0 - step(0.995, det.r));
         float rut = 0.0;
         vec2 rutGrad = vec2(0.0);
@@ -159,7 +185,7 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
           rutGrad = vec2(gx, gz) * dh;
           float pn = texture2D(uMacro, wp * 0.061 + vec2(0.37, 0.11)).r + rut * 0.2 + (1.0 - min(abs(sd) / 2.2, 1.0)) * 0.04;
           float th = mix(0.7, 0.6, uRain);
-          gPuddle = onRoad * smoothstep(th, th + 0.03, pn);
+          gPuddle = max(gPuddle, onRoad * smoothstep(th, th + 0.03, pn));
           col *= 1.0 - 0.3 * onRoad * smoothstep(th - 0.07, th, pn);   // borde mojado
           col = mix(col, col * vec3(0.3, 0.29, 0.27), gPuddle);
         }
@@ -173,6 +199,13 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
         col *= 0.78 + 0.5 * mac.r;
         col *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), mac2.b * (1.0 - dirt) * (1.0 - asphalt));
         col = mix(col, col * vec3(0.2, 0.18, 0.16), scorch * 0.8 * (1.0 - asphalt));
+        // montañas: la roca alta se aclara y enfría; nieve en cumbres y repisas poco inclinadas
+        float alt = vWPos.y + (mac.r - 0.5) * 36.0 + (mac2.g - 0.5) * 14.0;
+        col = mix(col, col * vec3(1.08, 1.1, 1.16), smoothstep(70.0, 150.0, alt) * rockW);
+        float snow = smoothstep(128.0, 150.0, alt) * (1.0 - smoothstep(0.42, 0.7, slope + (mac2.b - 0.5) * 0.25));
+        snow = max(snow, smoothstep(175.0, 200.0, alt) * 0.85);
+        col = mix(col, vec3(0.8, 0.83, 0.88) * (0.9 + 0.14 * mac2.r), snow);
+        gLayerNrm = mix(gLayerNrm, vec3(0.5, 0.5, 0.75), snow * 0.7);
         diffuseColor.rgb *= col;
         gTerrainRough = gLayerNrm.b;
         gTerrainNrm = (gLayerNrm.rg - 0.5) * 2.0;
@@ -191,7 +224,18 @@ export function makeTerrainMaterial(tex, hf, markFootprintsDone = true) {
         #ifdef DOUBLE_SIDED
           normal *= faceDirection;
         #endif
-      }`);
+      }`)
+      // MTN_FOG: las cumbres asoman sobre la niebla lejana (WorldPass aplica el mismo factor al recolorear la niebla).
+      .replace('#include <fog_fragment>', /* glsl */`
+      #ifdef USE_FOG
+        #ifdef FOG_EXP2
+          float fogFactor = 1.0 - exp(- fogDensity * fogDensity * vFogDepth * vFogDepth);
+        #else
+          float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+        #endif
+        fogFactor *= 1.0 - 0.34 * smoothstep(60.0, 170.0, vWPos.y);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+      #endif`);
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'float gTerrainRough; vec2 gTerrainNrm; float gPuddle = 0.0; float gWet = 0.0;\nvoid main() {');
   };
   mat.customProgramCacheKey = () => 'terrainSplat';

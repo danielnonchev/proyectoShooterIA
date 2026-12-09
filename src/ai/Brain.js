@@ -855,8 +855,7 @@ export class Brain {
     this.sys.throwGrenade(s, _orig, _vel);
     s.grenadeReady = now + rand(AI.grenadeCooldown[0], AI.grenadeCooldown[1]);
     this.sys.teamGrenadeReady[s.team] = now + AI.grenadeTeamCooldown;
-    s.anim.twist = 0.7;
-    s.anim.flinch = 0.4;
+    s.anim.throwT = 0.3;   // animación de lanzamiento (SoldierModel)
     this.sys.callout(s, 'grenade');
     return true;
   }

@@ -162,6 +162,26 @@ export class Heightfield {
     return Math.max(0, Math.min(255, Math.round(128 + sgn * best * 31.75)));
   }
 
+  /** Posición lateral con signo en la carretera asfaltada más cercana, relativa a su semiancho
+   *  (byte: 128 = eje, 0/255 = ±1.5 semianchos o fuera). Sirve al shader para rodadas, línea central y bordes. */
+  asphaltRoadSD(x, z) {
+    let best = 1.5, sgn = 1;
+    for (const r of this.roads) {
+      if (r.type !== 'asphalt') continue;
+      const hw = r.w * 0.5;
+      for (const sg of r.line.segs) {
+        if (x < sg.minX - hw || x > sg.maxX + hw || z < sg.minZ - hw || z > sg.maxZ + hw) continue;
+        const dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l2 = dx * dx + dz * dz;
+        let t = ((x - sg.ax) * dx + (z - sg.az) * dz) / l2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = x - sg.ax - dx * t, qz = z - sg.az - dz * t, u = Math.sqrt(qx * qx + qz * qz) / hw;
+        if (u < best) { best = u; sgn = dx * qz - dz * qx > 0 ? 1 : -1; }
+      }
+    }
+    if (best >= 1.5) return 255;
+    return Math.max(0, Math.min(254, Math.round(128 + sgn * best * (126 / 1.5))));
+  }
+
   roadInfo(x, z) {
     // Devuelve {asphalt, dirt, mask} con perfiles suaves.
     let asphalt = 0, dirt = 0;
@@ -280,7 +300,7 @@ export class Heightfield {
           D[o] = road.dirt > 0 ? this.dirtRoadSD(x, z) : 255;
           const L = this.waterLevel[idx];
           D[o + 1] = L === L ? 255 * (1 - smoothstep(0.02, 0.75, h - L)) : 0;
-          D[o + 3] = 255;
+          D[o + 3] = road.asphalt > 0 ? this.asphaltRoadSD(x, z) : 255;
         }
         if (h > maxH) maxH = h;
         if (h < minH) minH = h;

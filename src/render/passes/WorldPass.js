@@ -145,6 +145,8 @@ void main() {
     // La FogExp2 de los materiales usa un color constante: lo sustituimos por el del horizonte en esa dirección.
     float fe = fogExpDensity * (-vp.z);
     float f = 1.0 - exp(-fe * fe);
+    // Las cumbres lejanas asoman sobre la bruma (mismo factor que el material del terreno: MTN_FOG).
+    f *= 1.0 - 0.34 * smoothstep(60.0, 170.0, wp.y);
 #ifdef USE_CLOUD_SHADOW
     // Oscurece la superficie (no la bruma) bajo las nubes que pasan.
     c.rgb *= 1.0 - cloudShadow * cloudShadowAt(wp) * (1.0 - f);

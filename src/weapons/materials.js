@@ -14,6 +14,11 @@ export function getMaterials() {
   const wd = T.wood(5);
   const wd2 = T.wood(17);
   const wool = T.wool(9);
+  const sk = T.skin(13);
+  // Tela de la manga: trama fina repetida a lo largo del antebrazo (antes salía un punto de lana muy grueso)
+  const sleeveN = sleeveFabric.clone(); sleeveN.repeat.set(7, 5); sleeveN.needsUpdate = true;
+  const woolR = wool.clone(); woolR.repeat.set(4, 3); woolR.needsUpdate = true;
+  const phys = (o) => new THREE.MeshPhysicalMaterial(o);
 
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const nScale = new THREE.Vector2(0.6, 0.6);
@@ -28,9 +33,10 @@ export function getMaterials() {
     // Acero desnudo (cerrojo, bocacha gastada)
     steel: std({ color: 0x8c8f93, metalness: 1.0, roughness: 0.28, map: wear.map, roughnessMap: wear.rough }),
     // Maderas de nogal (los nombres de polímero se conservan: son las piezas "de plástico" de la época, hechas de madera)
-    polymer: std({ color: 0x7a5c48, metalness: 0.0, roughness: 0.62, map: wd2.map, roughnessMap: wd2.rough }),
-    polymerTan: std({ color: 0xd8b896, metalness: 0.0, roughness: 0.55, map: wd.map, roughnessMap: wd.rough }),
-    polymerOD: std({ color: 0xc4a07c, metalness: 0.0, roughness: 0.6, map: wd.map, roughnessMap: wd.rough }),
+    // Nogal aceitado: veta marcada y una capa de barniz gastado (clearcoat) que da el brillo de la madera usada
+    polymer: phys({ color: 0x9a7a60, metalness: 0.0, roughness: 0.6, map: wd2.map, roughnessMap: wd2.rough, clearcoat: 0.3, clearcoatRoughness: 0.45 }),
+    polymerTan: phys({ color: 0xf0d2b0, metalness: 0.0, roughness: 0.52, map: wd.map, roughnessMap: wd.rough, clearcoat: 0.4, clearcoatRoughness: 0.38 }),
+    polymerOD: phys({ color: 0xe2bf98, metalness: 0.0, roughness: 0.56, map: wd.map, roughnessMap: wd.rough, clearcoat: 0.35, clearcoatRoughness: 0.42 }),
     // Cuero oscuro de correas y sobaquera
     leather: std({ color: 0x3a2a1c, metalness: 0.0, roughness: 0.72, normalMap: poly.normal, normalScale: nScale }),
     rubber: std({ color: 0x121212, metalness: 0.0, roughness: 0.95, normalMap: poly.normal, normalScale: new THREE.Vector2(1.2, 1.2) }),
@@ -53,9 +59,12 @@ export function getMaterials() {
     tritium: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.2, 0.7), toneMapped: false, fog: false }),
     // Brazos
     // Guantes de cuero curtido y mangas de lana del uniforme
-    glove: std({ color: 0x4a3626, metalness: 0.0, roughness: 0.66, normalMap: poly.normal, normalScale: new THREE.Vector2(0.9, 0.9) }),
-    gloveLeather: std({ color: 0x3e2b1c, metalness: 0.0, roughness: 0.7, normalMap: poly.normal, normalScale: nScale }),
-    sleeve: std({ color: 0xffffff, map: wool, metalness: 0.0, roughness: 0.95, normalMap: sleeveFabric, normalScale: new THREE.Vector2(1.1, 1.1) }),
+    // Manos desnudas: piel con brillo suave (sheen rojizo imita la luz que atraviesa la piel) y uñas
+    skin: phys({ color: 0xffffff, map: sk.map, normalMap: sk.normal, normalScale: new THREE.Vector2(0.45, 0.45), metalness: 0.0, roughness: 0.58,
+      sheen: 0.2, sheenRoughness: 0.65, sheenColor: new THREE.Color(0.75, 0.35, 0.25) }),
+    nail: std({ color: 0xd0a898, metalness: 0.0, roughness: 0.3 }),
+    // Manga de lana verde oliva del uniforme
+    sleeve: std({ color: 0xa6ab8c, map: woolR, metalness: 0.0, roughness: 0.96, normalMap: sleeveN, normalScale: new THREE.Vector2(0.55, 0.55) }),
     strap: std({ color: 0x2c2a20, metalness: 0.0, roughness: 0.85 }),
     // Cajas y bolsas de los útiles de apoyo (botiquín, munición, mina)
     canvasOD: std({ color: 0x6e6f4c, metalness: 0.0, roughness: 0.92, normalMap: fabric, normalScale: new THREE.Vector2(0.9, 0.9) }),
@@ -69,6 +78,7 @@ export function getMaterials() {
     grenade: std({ color: 0x3e4731, metalness: 0.25, roughness: 0.55, map: wear.map, roughnessMap: wear.rough }),
     yellow: std({ color: 0xc9a227, metalness: 0.1, roughness: 0.6 }),
   };
+  MATS.glove = MATS.skin; MATS.gloveLeather = MATS.skin;   // alias por compatibilidad
   for (const m of Object.values(MATS)) m.name = 'weapon';
   return MATS;
 }

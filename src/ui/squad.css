@@ -1,25 +1,29 @@
 /* HUD de escuadra (SquadHud.js) */
 :root { --fda-squad: #8fe07a; }
 
-.sq-panel {
-  margin-top: 12px; width: 210px; padding: 6px 8px 7px; background: rgba(10, 12, 9, .55);
-  border-left: 2px solid var(--fda-squad); font-size: 12px; letter-spacing: .5px; color: var(--fda-fg);
-}
+.sq-panel { width: 250px; padding: 0; background: rgba(12,14,11,.62); border: 1px solid rgba(236,232,220,.1); font-size: 14px; color: var(--fda-fg); }
 .sq-panel.is-hidden { display: none; }
-.sq-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
-.sq-name { font-weight: 700; letter-spacing: 2px; color: var(--fda-squad); font-size: 11px; }
-.sq-order { font-weight: 700; letter-spacing: 1.5px; color: var(--fda-amber); font-size: 10px; }
-.sq-rows { display: flex; flex-direction: column; gap: 3px; }
-.sq-row { display: grid; grid-template-columns: 16px 1fr 46px; align-items: center; gap: 6px; }
-.sq-row.me .sq-mname { color: var(--fda-amber); }
-.sq-row.dead { opacity: .45; }
-.sq-row.dead .sq-mname { text-decoration: line-through; }
-.sq-ico { width: 14px; height: 14px; color: var(--fda-squad); display: flex; }
-.sq-ico svg { width: 14px; height: 14px; }
+.sq-head { display: flex; gap: 6px; align-items: baseline; padding: 6px 10px 5px; border-bottom: 1px solid rgba(236,232,220,.1); }
+.sq-name { font-weight: 700; letter-spacing: 1px; color: var(--fda-fg); font-size: 12px; }
+.sq-order { font-weight: 700; letter-spacing: 1px; color: var(--fda-fg); font-size: 12px; }
+.sq-order:not(:empty)::before { content: '· '; }
+.sq-rows { display: flex; flex-direction: column; }
+.sq-row { display: grid; grid-template-columns: 18px 1fr; grid-template-rows: auto 4px; column-gap: 8px; row-gap: 3px; align-items: center; padding: 5px 10px 6px; border-left: 3px solid transparent; }
+.sq-row + .sq-row { border-top: 1px solid rgba(236,232,220,.06); }
+.sq-row.me { border-left-color: var(--fda-squad); background: linear-gradient(90deg, rgba(143,224,122,.22), rgba(143,224,122,.04)); }
+.sq-row.me .sq-mname { color: var(--fda-fg); }
+.sq-row.dead { opacity: .5; }
+.sq-row.dead .sq-ico { color: var(--fda-dim); }
+.sq-ico { grid-row: 1 / 3; width: 16px; height: 16px; color: var(--fda-squad); display: flex; }
+.sq-row:not(.me) .sq-ico { color: var(--fda-fg); }
+.sq-ico svg { width: 16px; height: 16px; }
 .sq-mname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sq-hp { height: 3px; background: rgba(236, 232, 220, .18); overflow: hidden; }
-.sq-hp-fill { display: block; height: 100%; background: var(--fda-squad); transform-origin: left; }
-.sq-hint { font-size: 10px; color: var(--fda-dim); margin-top: 4px; letter-spacing: .3px; }
+.sq-hp { width: 70%; height: 4px; background: rgba(236,232,220,.14); overflow: hidden;
+  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(25% - 2px), transparent calc(25% - 2px) 25%);
+          mask-image: repeating-linear-gradient(90deg, #000 0 calc(25% - 2px), transparent calc(25% - 2px) 25%); }
+.sq-hp-fill { display: block; height: 100%; background: var(--fda-fg); transform-origin: left; }
+.sq-row.me .sq-hp-fill { background: var(--fda-squad); }
+.sq-hint { font-size: 10px; color: var(--fda-dim); padding: 4px 10px 6px; letter-spacing: .3px; }
 .sq-hint:empty { display: none; }
 
 .sq-marks { position: absolute; inset: 0; pointer-events: none; }

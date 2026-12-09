@@ -563,6 +563,7 @@ export default class NetSystem {
 
   _remoteGrenade(m) {
     const ent = this._entity(m.id);
+    if (ent && ent.netRemote && ent.anim) ent.anim.throwT = 0.3;   // el muñeco remoto hace el gesto de lanzar
     this.ctx.systems.weapons?.throwGrenade?.({ origin: V(m.o), velocity: V(m.v), owner: ent, team: ent?.team, fuse: m.fu, damage: 0, remote: true, smoke: !!m.sm });
   }
 

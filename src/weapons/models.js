@@ -87,17 +87,17 @@ export function buildAR7() {
   b.box(M.anodized, 0.012, 0.004, 0.064, 0, -0.051, -0.025);
   b.box(M.anodized, 0.012, 0.026, 0.006, 0, -0.04, -0.057);
   b.side(M.polymerTan, [[-0.044, -0.024], [0.006, -0.024], [0.0, -0.045], [-0.026, -0.126], [-0.032, -0.134],
-    [-0.072, -0.13], [-0.077, -0.12], [-0.052, -0.04]], 0.03, 0, 0.004);
+    [-0.072, -0.13], [-0.077, -0.12], [-0.052, -0.04]], 0.031, 0, 0.0095, 6);
   b.cylX(M.steel, 0.004, 0.034, 0, -0.131, 0.052, 8);                          // tornillo del casquillo de la empuñadura
   // Culata de nogal con caída, cantonera de goma y anillas
   b.side(M.polymerTan, [[-0.10, 0.068], [-0.20, 0.066], [-0.36, 0.05], [-0.372, 0.044], [-0.372, -0.072], [-0.352, -0.078],
-    [-0.27, -0.05], [-0.16, -0.034], [-0.10, -0.03]], 0.042, 0, 0.005);
+    [-0.27, -0.05], [-0.16, -0.034], [-0.10, -0.03]], 0.044, 0, 0.0135, 6);
   b.box(M.rubber, 0.044, 0.15, 0.012, 0, -0.01, 0.378);
   b.box(M.steel, 0.036, 0.004, 0.02, 0, 0.066, 0.36);                          // talonera superior
   b.add(new THREE.TorusGeometry(0.008, 0.0018, 6, 12), M.steel, [0, -0.04, 0.3], [0, PI / 2, 0]);
   b.add(new THREE.TorusGeometry(0.007, 0.0016, 6, 12), M.steel, [0.0, -0.058, -0.2], [0, PI / 2, 0]);
   // Guardamanos de nogal con cubrellamas ventilado y abrazaderas
-  b.rbox(M.polymerOD, 0.046, 0.066, 0.31, 0.015, 0, 0.034, -0.36);
+  b.rbox(M.polymerOD, 0.048, 0.066, 0.31, 0.021, 0, 0.034, -0.36);
   b.rbox(M.anodized, 0.036, 0.007, 0.27, 0.002, 0, 0.0695, -0.355);
   for (let i = 0; i < 9; i++) b.box(M.recess, 0.02, 0.0012, 0.012, 0, 0.0735, -0.23 - i * 0.027);
   b.rbox(M.blued, 0.052, 0.072, 0.012, 0.018, 0, 0.034, -0.52);                  // abrazadera delantera
@@ -173,7 +173,7 @@ export function buildAR7() {
   flashAnchor(model, model.points.muzzle);
   addArms(model,
     { key: 'R_grip', opts: { r: 0.019, index: 'trigger' }, pos: V(0, -0.064, 0.031), y: V(0, 0.948, -0.319), z: V(0.3, 0, 1), elbow: [0.14, -0.24, 0.30] },
-    { key: 'L_wood_a', opts: { r: 0.03, mirror: true }, pos: V(0, BORE - 0.006, -0.34), y: V(0, 0, -1), z: V(-1, 0.25, 0), elbow: [-0.2, -0.31, -0.02] });
+    { key: 'L_wood_b', opts: { r: 0.03, mirror: true, thumb: 'side' }, pos: V(0, BORE - 0.008, -0.34), y: V(0, 0, -1), z: V(-0.8, -0.6, 0), elbow: [-0.27, -0.34, 0.0] });
   return model;
 }
 
@@ -274,7 +274,7 @@ export function buildHalcon() {
   b.box(M.recess, 0.002, 0.008, 0.03, 0.0172, 0.04, 0.1);
   // Caja de nogal: del guardamanos a la cantonera, con empuñadura de pistola y carrillera
   b.side(M.polymerTan, [[0.0, 0.032], [-0.13, 0.046], [-0.30, 0.054], [-0.40, 0.052], [-0.415, 0.04], [-0.415, -0.075],
-    [-0.39, -0.082], [-0.28, -0.052], [-0.17, -0.036], [-0.06, -0.034], [0.0, -0.034]], 0.042, 0, 0.005);
+    [-0.39, -0.082], [-0.28, -0.052], [-0.17, -0.036], [-0.06, -0.034], [0.0, -0.034]], 0.044, 0, 0.0135, 6);
   // Guardamanos de nogal con abrazadera y anilla
   b.rbox(M.polymerOD, 0.046, 0.066, 0.46, 0.016, 0, 0.022, -0.23);
   b.rbox(M.blued, 0.05, 0.07, 0.012, 0.018, 0, 0.022, -0.455);
@@ -353,7 +353,7 @@ export function buildHalcon() {
   flashAnchor(model, model.points.muzzle);
   addArms(model,
     { key: 'R_grip', opts: { r: 0.019, index: 'trigger' }, pos: V(0, -0.06, 0.029), y: V(0, 0.977, -0.214), z: V(0.3, 0, 1), elbow: [0.14, -0.25, 0.31] },
-    { key: 'L_guard_s', opts: { r: 0.033, mirror: true }, pos: V(0, 0.038, -0.29), y: V(0, 0, -1), z: V(-1, 0.25, 0), elbow: [-0.2, -0.31, -0.02] });
+    { key: 'L_guard_b', opts: { r: 0.033, mirror: true, thumb: 'side' }, pos: V(0, 0.036, -0.29), y: V(0, 0, -1), z: V(-0.8, -0.6, 0), elbow: [-0.26, -0.34, 0.0] });
   return model;
 }
 
@@ -387,7 +387,7 @@ export function buildLC90() {
   b.box(M.polymer, 0.012, 0.004, 0.064, 0, -0.051, -0.025);
   b.box(M.polymer, 0.012, 0.03, 0.006, 0, -0.038, -0.057);
   b.side(M.polymer, [[-0.044, -0.0], [0.006, -0.0], [0.0, -0.045], [-0.026, -0.126], [-0.032, -0.134],
-    [-0.072, -0.13], [-0.077, -0.12], [-0.052, -0.04]], 0.03, 0, 0.004);
+    [-0.072, -0.13], [-0.077, -0.12], [-0.052, -0.04]], 0.031, 0, 0.0095, 6);
   b.box(M.polymer, 0.024, 0.012, 0.05, 0, 0.044, -0.3);
   b.cylY(M.polymer, 0.016, 0.0172, 0.1, 0, -0.005, -0.3, 14);
   b.repeat(5, (i) => b.cylY(M.rubber, 0.0175, 0.0175, 0.004, 0, -0.04 + i * 0.016, -0.3, 14));
@@ -498,7 +498,7 @@ export function buildTorch() {
   flashAnchor(model, model.points.muzzle);
   addArms(model,
     { key: 'R_pistol', opts: { r: 0.017, index: 'trigger' }, pos: V(0, -0.05, 0.032), y: V(0, 0.974, -0.225), z: V(0.3, 0, 1), elbow: [0.08, -0.26, 0.34] },
-    { key: 'L_guard_s', opts: { r: 0.033, mirror: true }, pos: V(0, BY, -0.2), y: V(0, 0, -1), z: V(-1, 0.25, 0), elbow: [-0.2, -0.31, -0.02] });
+    { key: 'L_guard_t', opts: { r: 0.033, mirror: true, thumb: 'side' }, pos: V(0, BY - 0.002, -0.2), y: V(0, 0, -1), z: V(-0.8, -0.6, 0), elbow: [-0.26, -0.34, 0.0] });
   return model;
 }
 

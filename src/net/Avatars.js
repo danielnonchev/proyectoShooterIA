@@ -7,6 +7,10 @@ import * as THREE from 'three';
 import { Soldier } from '../ai/Soldier.js';
 
 const INTERP_DELAY = 0.1;
+// Tras una muerte anunciada, las instantáneas "vivo" que lleguen en este margen son anteriores a la muerte
+// (la interpolación va ~100 ms por detrás y el aviso de baja puede adelantarse a la instantánea): se ignoran.
+// Si no, el muñeco "reaparecía" al instante dejando un cadáver de pie (fantasma) y volvía a morir.
+const RESPAWN_GUARD = 0.6;
 const SKINS = [0xd9a67e, 0xc68e64, 0xb57a52, 0xe3b48f, 0x8d5a3b, 0xa56c45];
 const _c = new THREE.Color();
 
@@ -63,6 +67,7 @@ export class Puppet {
     const s = this.s;
     if (this.dead) return;
     this.dead = true;
+    this.deathAt = this.net.time;
     s.alive = false;
     s.health = 0;
     s.beginDeath(info || {});
@@ -71,7 +76,8 @@ export class Puppet {
   _spawnAt(x, y, z, yaw) {
     const s = this.s;
     const r = this.ai.renderer;
-    if (this.everAlive) r.makeCorpse(this.team, this.slot);
+    // Solo deja cadáver si de verdad murió (pose de muerte); si no, se congelaría una pose de pie.
+    if (this.everAlive && this.dead) r.makeCorpse(this.team, this.slot);
     this.everAlive = true;
     this.dead = false;
     s.resetForSpawn(new THREE.Vector3(x, y, z));
@@ -93,8 +99,10 @@ export class Puppet {
     const cur = k >= 1 ? b : a;
 
     // Vivo / muerto según el dueño
-    if (cur.alive && !s.alive) this._spawnAt(cur.x, cur.y, cur.z, cur.yaw);
-    else if (!cur.alive && s.alive && !this.dead) this.die({});
+    if (cur.alive && !s.alive) {
+      const stale = this.dead && !(cur.t > (this.deathAt ?? -1e9) + RESPAWN_GUARD);
+      if (!stale) this._spawnAt(cur.x, cur.y, cur.z, cur.yaw);
+    } else if (!cur.alive && s.alive && !this.dead) this.die({});
 
     if (s.alive) {
       const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, z = a.z + (b.z - a.z) * k;
@@ -138,6 +146,7 @@ export class Puppet {
     const ctx = this.net.ctx;
     ctx.entities.remove(this.s);
     this.s.alive = false;
+    if (this.s.ragdollOn) { this.s.ragdoll.stop(); this.s.ragdollOn = false; }
     this.ai.renderer.freeSlot(this.team, this.slot);
   }
 }

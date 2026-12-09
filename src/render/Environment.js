@@ -49,7 +49,7 @@ export function computeLook(time, weather) {
     skyElev: 27, skyAz: 292, turbidity: 9, cloud: 0.42,
     sunMul: 1, envMul: 1, hemiMul: 1, exposureMul: 1,
     fogVis: 0, heightFogMul: 1, rays: 0.9, flare: 1,
-    saturation: 0.86, contrast: 1.1, aiVis: 0,
+    saturation: 0.97, contrast: 1.15, aiVis: 0,
     moonElev: 38, moonAz: 128, hemiSky: null, hemiGround: null, sunTint: null, fogMin: null,
     rain: 0, stars: 0,
     shadowTint: [0.93, 0.99, 1.06], highlightTint: [1.06, 1.0, 0.91],
